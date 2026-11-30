@@ -1,122 +1,120 @@
 <?php
-header('Content-Type: application/json');
-header('Access-Control-Allow-Origin: *');
-require_once __DIR__ . '/../../config/db.php';
-require_once __DIR__ . '/../../app/helpers/log_helper.php';
+// public/api/update_delivery_status.php — driver updates their own delivery.
+require_once __DIR__ . '/_bootstrap.php';
+
+api_require_method(['PUT', 'POST']);
+$auth = ApiAuth::require($conn, 'driver');
+$driverId = (int)$auth['id'];
 
 $delivery_id = isset($_GET['delivery_id']) ? (int)$_GET['delivery_id'] : 0;
-$data = json_decode(file_get_contents("php://input"), true);
-$new_status = $data['delivery_status'] ?? '';
+$data = kimfresh_json_body();
+$new_status = (string)($data['delivery_status'] ?? '');
 
-// ✅ Get the timestamp from the app, or use current time if missing
-$timestamp = isset($data['timestamp']) ? date('Y-m-d H:i:s', strtotime($data['timestamp'])) : date('Y-m-d H:i:s');
-
-// 1. Validate input
 $allowed = ['picked_up', 'in_transit', 'delivered', 'rejected'];
 if ($delivery_id <= 0 || !in_array($new_status, $allowed, true)) {
-    echo json_encode([
-        "success" => false,
-        "message" => "Invalid delivery_id or delivery_status"
-    ]);
-    exit;
+    api_fail('Invalid delivery_id or delivery_status.');
 }
 
-// 2. Proof of delivery is mandatory before an order can be completed
-if ($new_status === 'delivered') {
-    $proofStmt = $conn->prepare("SELECT proof_photo FROM delivery WHERE delivery_id = ?");
-    $proofStmt->bind_param('i', $delivery_id);
-    $proofStmt->execute();
-    $proofRow = $proofStmt->get_result()->fetch_assoc();
-    if (!$proofRow || empty($proofRow['proof_photo'])) {
-        http_response_code(400);
-        echo json_encode([
-            "success" => false,
-            "message" => "A proof-of-delivery photo is required. Upload it first."
-        ]);
-        exit;
-    }
-}
-
-// 3. Update delivery table based on status
-// ✅ Save the exact timestamps for duration calculation
-if ($new_status === 'picked_up') {
-    $stmt = $conn->prepare("UPDATE delivery SET delivery_status = ?, picked_up_at = ? WHERE delivery_id = ?");
-    $stmt->bind_param("ssi", $new_status, $timestamp, $delivery_id);
-} elseif ($new_status === 'delivered') {
-    $stmt = $conn->prepare("UPDATE delivery SET delivery_status = ?, delivered_at = ? WHERE delivery_id = ?");
-    $stmt->bind_param("ssi", $new_status, $timestamp, $delivery_id);
-} else {
-    $stmt = $conn->prepare("UPDATE delivery SET delivery_status = ? WHERE delivery_id = ?");
-    $stmt->bind_param("si", $new_status, $delivery_id);
-}
-
-if (!$stmt->execute()) {
-    echo json_encode(["success" => false, "message" => "Failed to update delivery"]);
-    exit;
-}
-$stmt->close();
-
-// 4. Fetch related info (prepared)
+// A driver may only change a delivery assigned to them.
 $infoStmt = $conn->prepare("
-    SELECT dr.driver_id, dr.name AS driver_name, d.order_id
+    SELECT d.order_id, d.delivery_status, d.driver_id, dr.name AS driver_name
     FROM delivery d
     JOIN driver dr ON d.driver_id = dr.driver_id
-    WHERE d.delivery_id = ?
+    WHERE d.delivery_id = ? AND d.driver_id = ?
+    LIMIT 1
 ");
-$infoStmt->bind_param("i", $delivery_id);
+$infoStmt->bind_param('ii', $delivery_id, $driverId);
 $infoStmt->execute();
 $info = $infoStmt->get_result()->fetch_assoc();
 $infoStmt->close();
 
 if (!$info) {
-    echo json_encode(["success" => false, "message" => "Delivery not found"]);
-    exit;
+    api_fail('Delivery not found.', 404);
+}
+if (in_array($info['delivery_status'], ['delivered', 'cancelled'], true)) {
+    api_fail('This delivery is already closed.', 409);
 }
 
-$order_id    = (int)$info['order_id'];
-$driver_id   = (int)$info['driver_id'];
-$driver_name = $info['driver_name'];
+$rawTimestamp = $data['timestamp'] ?? null;
+$timestamp = date('Y-m-d H:i:s');
+if (is_string($rawTimestamp) && trim($rawTimestamp) !== '') {
+    $parsed = strtotime($rawTimestamp);
+    if ($parsed !== false && $parsed <= time() + 300 && $parsed >= time() - 7 * 86400) {
+        $timestamp = date('Y-m-d H:i:s', $parsed);
+    }
+}
 
-// 5. Cascade driver + order status
+if ($new_status === 'delivered') {
+    $proofStmt = $conn->prepare("SELECT proof_photo FROM delivery WHERE delivery_id = ? AND driver_id = ?");
+    $proofStmt->bind_param('ii', $delivery_id, $driverId);
+    $proofStmt->execute();
+    $proofRow = $proofStmt->get_result()->fetch_assoc();
+    $proofStmt->close();
+    if (!$proofRow || empty($proofRow['proof_photo'])) {
+        api_fail('A proof-of-delivery photo is required. Upload it first.');
+    }
+}
+
 if ($new_status === 'picked_up') {
+    $stmt = $conn->prepare("UPDATE delivery SET delivery_status = ?, picked_up_at = ? WHERE delivery_id = ? AND driver_id = ?");
+    $stmt->bind_param('ssii', $new_status, $timestamp, $delivery_id, $driverId);
+} elseif ($new_status === 'delivered') {
+    $stmt = $conn->prepare("UPDATE delivery SET delivery_status = ?, delivered_at = ? WHERE delivery_id = ? AND driver_id = ?");
+    $stmt->bind_param('ssii', $new_status, $timestamp, $delivery_id, $driverId);
+} else {
+    $stmt = $conn->prepare("UPDATE delivery SET delivery_status = ? WHERE delivery_id = ? AND driver_id = ?");
+    $stmt->bind_param('sii', $new_status, $delivery_id, $driverId);
+}
+$stmt->execute();
+$stmt->close();
+
+$order_id = (int)$info['order_id'];
+
+if ($new_status === 'picked_up') {
+    // Picking up is how the driver accepts the assigned order, so this is the
+    // moment they leave 'assigned' and become 'on_delivery'.
+    $updDriver = $conn->prepare("UPDATE driver SET status = 'on_delivery' WHERE driver_id = ? AND status = 'assigned'");
+    $updDriver->bind_param('i', $driverId);
+    $updDriver->execute();
+    $updDriver->close();
+
     $upd = $conn->prepare("UPDATE `order` SET order_status = 'waiting_for_pickup' WHERE order_id = ?");
-    $upd->bind_param("i", $order_id);
+    $upd->bind_param('i', $order_id);
     $upd->execute();
     $upd->close();
 } elseif ($new_status === 'in_transit') {
     $upd1 = $conn->prepare("UPDATE driver SET status = 'on_delivery' WHERE driver_id = ?");
-    $upd1->bind_param("i", $driver_id);
+    $upd1->bind_param('i', $driverId);
     $upd1->execute();
     $upd1->close();
 
     $upd2 = $conn->prepare("UPDATE `order` SET order_status = 'in_transit' WHERE order_id = ?");
-    $upd2->bind_param("i", $order_id);
+    $upd2->bind_param('i', $order_id);
     $upd2->execute();
     $upd2->close();
-} elseif ($new_status === 'delivered') {
-    $upd1 = $conn->prepare("UPDATE `order` SET order_status = 'delivered' WHERE order_id = ?");
-    $upd1->bind_param("i", $order_id);
+} elseif ($new_status === 'delivered' || $new_status === 'rejected') {
+    $upd1 = $conn->prepare("UPDATE `order` SET order_status = ? WHERE order_id = ?");
+    $upd1->bind_param('si', $new_status, $order_id);
     $upd1->execute();
     $upd1->close();
 
-    $upd2 = $conn->prepare("UPDATE driver SET status = 'available' WHERE driver_id = ?");
-    $upd2->bind_param("i", $driver_id);
-    $upd2->execute();
-    $upd2->close();
-} elseif ($new_status === 'rejected') {
-    $upd1 = $conn->prepare("UPDATE driver SET status = 'available' WHERE driver_id = ?");
-    $upd1->bind_param("i", $driver_id);
-    $upd1->execute();
-    $upd1->close();
+    // Grouped deliveries: only free the driver after their last active order.
+    $active = $conn->prepare("
+        SELECT COUNT(*) AS c FROM delivery
+        WHERE driver_id = ? AND delivery_id <> ?
+          AND delivery_status IN ('assigned', 'picked_up', 'in_transit')
+    ");
+    $active->bind_param('ii', $driverId, $delivery_id);
+    $active->execute();
+    $remaining = (int)($active->get_result()->fetch_assoc()['c'] ?? 0);
+    $active->close();
 
-    $upd2 = $conn->prepare("UPDATE `order` SET order_status = 'rejected' WHERE order_id = ?");
-    $upd2->bind_param("i", $order_id);
-    $upd2->execute();
-    $upd2->close();
+    if ($remaining === 0) {
+        $upd2 = $conn->prepare("UPDATE driver SET status = 'available', online_since = NOW() WHERE driver_id = ?");
+        $upd2->bind_param('i', $driverId);
+        $upd2->execute();
+        $upd2->close();
+    }
 }
 
-// 6. Log activity
-logActivity($conn, 1, "Driver " . $driver_name . " updated Order #" . $order_id . " to " . strtoupper($new_status));
-
-echo json_encode(["success" => true, "message" => "Delivery updated"]);
-?>
+api_json(['success' => true, 'message' => 'Delivery updated']);

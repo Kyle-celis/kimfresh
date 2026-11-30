@@ -6,15 +6,12 @@ import '../theme/app_theme.dart';
 class LicensePlateFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    // 1. Remove all hyphens and uppercase everything
     String text = newValue.text.replaceAll('-', '').toUpperCase();
 
-    // 2. Limit to 11 characters (1 letter + 10 digits)
     if (text.length > 11) {
       text = text.substring(0, 11);
     }
 
-    // 3. Re-insert hyphens based on length
     String formatted = '';
     for (int i = 0; i < text.length; i++) {
       if (i == 3 || i == 5) {
@@ -23,14 +20,12 @@ class LicensePlateFormatter extends TextInputFormatter {
       formatted += text[i];
     }
 
-    // 4. Return the new text and place cursor at the end
     return TextEditingValue(
       text: formatted,
       selection: TextSelection.collapsed(offset: formatted.length),
     );
   }
 }
-// 👆 END OF FORMATTER 👆+
 
 class SignupScreen extends StatefulWidget {
   @override
@@ -76,13 +71,14 @@ class _SignupScreenState extends State<SignupScreen> {
 
     final String fullName = '${firstNameController.text.trim()} ${lastNameController.text.trim()}';
 
-final result = await ApiService.register(
-  fullName,
-  emailController.text.trim(),
-  passwordController.text,
-  phoneController.text.trim(),
-  license: licenseController.text.trim(), // <-- Changed to named parameter
-);
+    final result = await ApiService.register(
+      fullName,
+      emailController.text.trim(),
+      passwordController.text,
+      phoneController.text.trim(),
+      license: licenseController.text.trim(),
+      role: 'driver',
+    );
 
     if (!mounted) return;
     setState(() => _loading = false);
@@ -99,9 +95,7 @@ final result = await ApiService.register(
       context: context,
       barrierDismissible: false,
       builder: (_) => Dialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -132,7 +126,7 @@ final result = await ApiService.register(
               ),
               const SizedBox(height: 8),
               const Text(
-                'Your driver account is pending admin approval. You will be able to sign in once approved.',
+                'Check your email for a 6-digit verification code, then sign in to activate your driver account.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,
@@ -158,292 +152,188 @@ final result = await ApiService.register(
     );
   }
 
+  String? _validatePassword(String? value) {
+    if (value == null || value.isEmpty) return 'Password is required';
+    if (value.length < 8) return 'Use at least 8 characters';
+    if (value.length > 72) return 'Use at most 72 characters';
+    if (!RegExp(r'[A-Za-z]').hasMatch(value) ||
+        !RegExp(r'[0-9]').hasMatch(value)) {
+      return 'Include at least one letter and one number';
+    }
+    return null;
+  }
+
+  InputDecoration _decoration({required String label, required IconData icon}) {
+    return InputDecoration(
+      labelText: label,
+      labelStyle: const TextStyle(color: Colors.grey, fontSize: 14),
+      floatingLabelStyle: const TextStyle(color: AppColors.brand, fontSize: 14),
+      prefixIcon: Icon(icon, color: Colors.grey, size: 20),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
-
     return Scaffold(
-      backgroundColor: AppColors.canvas,
-      body: Stack(
-        children: [
-          // Burgundy hero header
-          Container(
-            height: size.height * 0.30,
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  AppColors.burgundy,
-                  AppColors.burgundyDark,
-                ],
-              ),
-              borderRadius: BorderRadius.only(
-                bottomLeft: Radius.circular(36),
-                bottomRight: Radius.circular(36),
+      backgroundColor: AppColors.background,
+      body: CustomScrollView(
+        slivers: [
+          // ── 1. Matched App Bar Header ──
+          SliverAppBar(
+            expandedHeight: 200.0,
+            floating: false,
+            pinned: true,
+            backgroundColor: AppColors.brand,
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back, color: Colors.white),
+              onPressed: () => Navigator.pop(context),
+            ),
+            flexibleSpace: FlexibleSpaceBar(
+              background: Container(
+                color: AppColors.brand,
+                child: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24.0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Image.asset(
+                          'assets/logo_white.png',
+                          height: 40,
+                          fit: BoxFit.contain,
+                        ),
+                        const SizedBox(height: 16),
+                        const Text('Create account', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.white)),
+                        const SizedBox(height: 4),
+                        const Text('Join KimFresh as a driver partner', style: TextStyle(fontSize: 14, color: Colors.white70)),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
 
-          SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      IconButton(
-                        onPressed: () => Navigator.pop(context),
-                        icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-                        tooltip: 'Back',
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+          // ── 2. Form Body matched to Register Screen ──
+          SliverToBoxAdapter(
+            child: Container(
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
+              ),
+              padding: const EdgeInsets.all(24),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text('Personal information', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.text)),
+                    const SizedBox(height: 16),
+                    Row(
                       children: [
-                        Image.asset('assets/logo.png', width: 120, fit: BoxFit.contain),
-                        const SizedBox(height: 16),
-                        const Text(
-                          'Create account',
-                          style: TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Join KimFresh as a driver partner',
-                          style: TextStyle(color: Colors.white70, fontSize: 13),
-                        ),
+                        Expanded(child: TextFormField(controller: firstNameController, validator: (v) => v!.isEmpty ? 'Required' : null, decoration: _decoration(label: 'First name *', icon: Icons.person_outline))),
+                        const SizedBox(width: 12),
+                        Expanded(child: TextFormField(controller: lastNameController, validator: (v) => v!.isEmpty ? 'Required' : null, decoration: _decoration(label: 'Last name *', icon: Icons.person_outline))),
                       ],
                     ),
-                  ),
-
-                  SizedBox(height: size.height * 0.05),
-
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(24),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.06),
-                          blurRadius: 30,
-                          offset: const Offset(0, 10),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                        controller: emailController,
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) return 'Required';
+                          final ok = RegExp(r'^[\w\.\-]+@[\w\-]+\.[\w\.\-]+$').hasMatch(v.trim());
+                          return ok ? null : 'Enter a valid email';
+                        },
+                        decoration: _decoration(label: 'Email *', icon: Icons.mail_outline)
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: passwordController,
+                      obscureText: _obscure,
+                      validator: (v) => _validatePassword(v),
+                      decoration: InputDecoration(
+                        labelText: 'Password *',
+                        labelStyle: const TextStyle(color: Colors.grey, fontSize: 14),
+                        floatingLabelStyle: const TextStyle(color: AppColors.brand, fontSize: 14),
+                        prefixIcon: const Icon(Icons.lock_outline, color: Colors.grey, size: 20),
+                        suffixIcon: IconButton(
+                          icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility, color: Colors.grey, size: 20),
+                          onPressed: () => setState(() => _obscure = !_obscure),
                         ),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+
+                    const Text('Driver details', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.text)),
+                    const SizedBox(height: 16),
+
+                    TextFormField(
+                      controller: phoneController,
+                      keyboardType: TextInputType.phone,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(11),
                       ],
+                      validator: (v) {
+                        if (v == null || v.isEmpty) return 'Required';
+                        if (!v.startsWith('09')) return 'Must start with 09';
+                        if (v.length != 11) return 'Must be 11 digits';
+                        return null;
+                      },
+                      decoration: _decoration(label: 'Phone number *', icon: Icons.phone_outlined),
                     ),
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const _SectionLabel('Personal information'),
-                          const SizedBox(height: 14),
+                    const SizedBox(height: 16),
 
-                          // First & Last Name Row
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: TextFormField(
-                                  controller: firstNameController,
-                                  textCapitalization: TextCapitalization.words,
-                                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
-                                  decoration: const InputDecoration(
-                                    labelText: 'First name *',
-                                    prefixIcon: Icon(Icons.person_outline_rounded, color: AppColors.textSecondary),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: TextFormField(
-                                  controller: lastNameController,
-                                  textCapitalization: TextCapitalization.words,
-                                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Last name *',
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-
-                          TextFormField(
-                            controller: emailController,
-                            keyboardType: TextInputType.emailAddress,
-                            validator: (v) {
-                              if (v == null || v.trim().isEmpty) return 'Email is required';
-                              final ok = RegExp(r'^[\w\.\-]+@[\w\-]+\.[\w\.\-]+$').hasMatch(v.trim());
-                              return ok ? null : 'Enter a valid email';
-                            },
-                            decoration: const InputDecoration(
-                              labelText: 'Email *',
-                              prefixIcon: Icon(Icons.mail_outline_rounded, color: AppColors.textSecondary),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-
-                          TextFormField(
-                            controller: passwordController,
-                            obscureText: _obscure,
-                            validator: (v) {
-                              if (v == null || v.isEmpty) return 'Password is required';
-                              if (v.length < 6) return 'Use at least 6 characters';
-                              return null;
-                            },
-                            decoration: InputDecoration(
-                              labelText: 'Password *',
-                              prefixIcon: const Icon(Icons.lock_outline_rounded, color: AppColors.textSecondary),
-                              suffixIcon: IconButton(
-                                icon: Icon(_obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: AppColors.textSecondary),
-                                onPressed: () => setState(() => _obscure = !_obscure),
-                              ),
-                            ),
-                          ),
-
-                          const SizedBox(height: 22),
-                          const Divider(height: 1),
-                          const SizedBox(height: 22),
-
-                          const _SectionLabel('Driver details'),
-                          const SizedBox(height: 14),
-
-                          // PHONE NUMBER
-                          TextFormField(
-                            controller: phoneController,
-                            keyboardType: TextInputType.phone,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                              LengthLimitingTextInputFormatter(11),
-                            ],
-                            validator: (v) {
-                              if (v == null || v.isEmpty) return 'Phone number is required';
-                              if (!v.startsWith('09')) return 'Must start with 09';
-                              if (v.length != 11) return 'Must be exactly 11 digits';
-                              return null;
-                            },
-                            decoration: const InputDecoration(
-                              labelText: 'Phone number *',
-                              hintText: '09XXXXXXXXX',
-                              prefixIcon: Icon(Icons.phone_outlined, color: AppColors.textSecondary),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-
-                          // LICENSE NUMBER (Auto-Formatting)
-                          TextFormField(
-                            controller: licenseController,
-                            textCapitalization: TextCapitalization.characters,
-                            inputFormatters: [
-                              // Apply our custom formatter here!
-                              LicensePlateFormatter(),
-                            ],
-                            validator: (v) {
-                              if (v == null || v.trim().isEmpty) return 'License number is required';
-                              final ltoRegex = RegExp(r'^[A-Z][0-9]{2}-[0-9]{2}-[0-9]{6}$');
-                              if (!ltoRegex.hasMatch(v.trim().toUpperCase())) {
-                                return 'Format must be N01-23-456789';
-                              }
-                              return null;
-                            },
-                            decoration: const InputDecoration(
-                              labelText: 'License number *',
-                              hintText: 'N01-23-456789',
-                              prefixIcon: Icon(Icons.badge_outlined, color: AppColors.textSecondary),
-                            ),
-                          ),
-
-                          if (message.isNotEmpty) ...[
-                            const SizedBox(height: 16),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                              decoration: BoxDecoration(
-                                color: AppColors.danger.withOpacity(0.08),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: AppColors.danger.withOpacity(0.3)),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.error_outline_rounded, color: AppColors.danger, size: 18),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      message,
-                                      style: const TextStyle(color: AppColors.danger, fontSize: 13, fontWeight: FontWeight.w500),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-
-                          const SizedBox(height: 24),
-
-                          SizedBox(
-                            height: 52,
-                            child: ElevatedButton(
-                              onPressed: _loading ? null : register,
-                              style: ElevatedButton.styleFrom(
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                                textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                              ),
-                              child: _loading
-                                  ? const SizedBox(
-                                height: 22,
-                                width: 22,
-                                child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white),
-                              )
-                                  : const Text('Create account'),
-                            ),
-                          ),
-                        ],
-                      ),
+                    TextFormField(
+                      controller: licenseController,
+                      textCapitalization: TextCapitalization.characters,
+                      inputFormatters: [LicensePlateFormatter()],
+                      validator: (v) {
+                        if (v == null || v.trim().isEmpty) return 'Required';
+                        final ltoRegex = RegExp(r'^[A-Z][0-9]{2}-[0-9]{2}-[0-9]{6}$');
+                        if (!ltoRegex.hasMatch(v.trim().toUpperCase())) {
+                          return 'Format must be N01-23-456789';
+                        }
+                        return null;
+                      },
+                      decoration: _decoration(label: 'License number (N01-23-456789)', icon: Icons.badge_outlined),
                     ),
-                  ),
 
-                  const SizedBox(height: 20),
-
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Text('Already have an account?', style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-                      TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text('Sign in', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.burgundy)),
-                      ),
+                    if (message.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      Text(message, style: const TextStyle(color: AppColors.error, fontSize: 13)),
                     ],
-                  ),
-                  const SizedBox(height: 24),
-                ],
+
+                    const SizedBox(height: 32),
+                    SizedBox(
+                      height: 52,
+                      child: ElevatedButton(
+                        onPressed: _loading ? null : register,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.brand,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        child: _loading ? const CircularProgressIndicator(color: Colors.white) : const Text('Create account', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Text('Already have an account?', style: TextStyle(color: AppColors.muted)),
+                        TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text('Sign in', style: TextStyle(color: AppColors.brand, fontWeight: FontWeight.bold)),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _SectionLabel extends StatelessWidget {
-  final String text;
-  const _SectionLabel(this.text);
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: const TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w700,
-        color: AppColors.textSecondary,
-        letterSpacing: 0.6,
       ),
     );
   }

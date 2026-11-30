@@ -129,7 +129,7 @@
                         </div>
                         <a href="/php-web/public/settings" class="dropdown-item">Settings</a>
                         <a href="/php-web/public/logs" class="dropdown-item">Activity Logs</a>
-                        <a href="/php-web/public/logout" class="dropdown-item" style="color: #C34200;">Logout</a>
+                        <form method="POST" action="/php-web/public/logout" style="margin:0;"><?= csrf_field() ?><button type="submit" class="dropdown-item" style="color:#C34200;background:none;border:0;cursor:pointer;width:100%;text-align:left;">Logout</button></form>
                     </div>
                 </div>
                 <div class="notification-container" id="notifContainer">
@@ -170,6 +170,13 @@
                     </span>
                 </div>
 
+                <?php if (($order['order_status'] ?? '') === 'rejected' && !empty($order['rejection_reason'])): ?>
+                <div style="background:#fee2e2; border:1px solid #f87171; color:#991b1b; padding:16px 18px; border-radius:12px; margin-bottom:20px;">
+                    <strong style="display:block; margin-bottom:4px;">Rejection reason</strong>
+                    <span style="font-size:14px;"><?= htmlspecialchars($order['rejection_reason']) ?></span>
+                </div>
+                <?php endif; ?>
+
                 <!-- Info Grid -->
                 <div class="info-grid">
                     <div>
@@ -184,6 +191,7 @@
                         <p><strong>Date:</strong> <?= date('M d, Y h:i A', strtotime($order['order_date'] ?? 'now')) ?></p>
                         <p><strong>Status:</strong> <?= ucfirst(htmlspecialchars($order['order_status'] ?? 'Pending')) ?></p>
                         <p><strong>Driver:</strong> <?= htmlspecialchars(is_array($driver_name ?? '') ? 'Unassigned' : ($driver_name ?? 'Unassigned')) ?></p>
+                        <p><strong>Payment Method:</strong> <?= htmlspecialchars(($order['payment_method'] ?? 'cash_on_hand') === 'cash_on_hand' ? 'Cash on Hand' : ucfirst($order['payment_method'])) ?></p>
                         <p><strong>Total Amount:</strong> <span style="color: #C34200; font-weight: bold;">&#8369;<?= number_format($order['total_amount'] ?? 0, 2) ?></span></p>
                     </div>
                     <div>
@@ -228,8 +236,9 @@
                             on <?= date('M d, Y h:i A', strtotime($proof['proof_uploaded_at'])) ?>
                         <?php endif; ?>
                     </p>
-                    <a href="<?= htmlspecialchars($proof['proof_photo']) ?>" target="_blank" rel="noopener">
-                        <img src="<?= htmlspecialchars($proof['proof_photo']) ?>"
+                    <?php $proofUrl = '/php-web/public/api/delivery_proof.php?delivery_id=' . (int)($proof['delivery_id'] ?? 0); ?>
+                    <a href="<?= htmlspecialchars($proofUrl) ?>" target="_blank" rel="noopener">
+                        <img src="<?= htmlspecialchars($proofUrl) ?>"
                              alt="Proof of delivery for Order #<?= (int)$order_id ?>"
                              style="display: block; max-width: 100%; max-height: 480px; border-radius: 10px; border: 1px solid #eee; object-fit: contain;">
                     </a>

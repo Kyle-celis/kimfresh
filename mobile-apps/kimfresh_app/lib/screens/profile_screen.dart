@@ -28,6 +28,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String message = '';
   bool _messageIsSuccess = false;
 
+  // ── ONLINE/OFFLINE STATE ──
+  bool _isOnline = false;
+  bool _isUpdatingStatus = false;
+
+  // ── ORDER PREFERENCE ('solo' = one order per trip, 'both' = grouped trips ok) ──
+  String _orderPreference = 'both';
+  bool _isUpdatingPreference = false;
+
   final nameController = TextEditingController();
   final phoneController = TextEditingController();
   final licenseController = TextEditingController();
@@ -57,6 +65,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
       nameController.text = profile?['name'] ?? '';
       phoneController.text = profile?['phone'] ?? '';
       licenseController.text = profile?['license_number'] ?? profile?['license'] ?? '';
+
+      // Sync the switch with the backend's current working status
+      // 'assigned' (waiting to accept an order) and 'on_delivery' count as
+      // online too, otherwise the switch would claim the driver is offline
+      // while they are holding a live order.
+      final currentStatus = profile?['status']?.toString().toLowerCase();
+      _isOnline = const ['available', 'online', 'assigned', 'on_delivery']
+          .contains(currentStatus);
+
+      _orderPreference =
+          profile?['order_preference']?.toString().toLowerCase() == 'solo'
+              ? 'solo'
+              : 'both';
     });
   }
 
@@ -88,6 +109,84 @@ class _ProfileScreenState extends State<ProfileScreen> {
         message = result['message'] ?? 'Update failed';
         _messageIsSuccess = false;
       });
+    }
+  }
+
+  Future<void> _toggleOnlineStatus() async {
+    if (_isUpdatingStatus) return;
+
+    final goingOnline = !_isOnline;
+    final newStatus = goingOnline ? 'available' : 'offline';
+
+    setState(() => _isUpdatingStatus = true);
+
+    final res = await ApiService.updateDriverStatus(widget.driverId, newStatus);
+
+    if (!mounted) return;
+
+    if (res['success'] == true) {
+      setState(() {
+        _isOnline = goingOnline;
+        _isUpdatingStatus = false;
+        // Update the local profile map so the info card pills update instantly
+        if (profile != null) profile!['status'] = newStatus;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_isOnline ? 'You are now ONLINE' : 'You are now OFFLINE'),
+          backgroundColor: _isOnline ? AppColors.success : AppColors.textSecondary,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      );
+    } else {
+      setState(() => _isUpdatingStatus = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['message']?.toString() ?? 'Failed to update status'),
+          backgroundColor: AppColors.danger,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      );
+    }
+  }
+
+  Future<void> _setOrderPreference(String preference) async {
+    if (_isUpdatingPreference || preference == _orderPreference) return;
+
+    final previous = _orderPreference;
+    setState(() {
+      _isUpdatingPreference = true;
+      _orderPreference = preference;
+    });
+
+    final res =
+        await ApiService.updateOrderPreference(widget.driverId, preference);
+
+    if (!mounted) return;
+
+    if (res['success'] == true) {
+      setState(() {
+        _isUpdatingPreference = false;
+        if (profile != null) profile!['order_preference'] = preference;
+      });
+    } else {
+      setState(() {
+        _isUpdatingPreference = false;
+        _orderPreference = previous;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            res['message']?.toString() ?? 'Failed to save order preference',
+          ),
+          backgroundColor: AppColors.danger,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      );
     }
   }
 
@@ -206,10 +305,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Scaffold(
       backgroundColor: AppColors.canvas,
       appBar: AppBar(
-        backgroundColor: Colors.white, // Changed to white
+        backgroundColor: Colors.white,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
-        iconTheme: const IconThemeData(color: AppColors.textPrimary), // Back arrow color
+        iconTheme: const IconThemeData(color: AppColors.textPrimary),
         title: Text(
           editing ? 'Edit profile' : 'Profile',
           style: const TextStyle(
@@ -227,12 +326,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 label: const Text(
                   'Edit',
                   style: TextStyle(
-                    color: AppColors.burgundy, // Changed text to burgundy for contrast on white
+                    color: AppColors.burgundy,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 style: TextButton.styleFrom(
-                  backgroundColor: Colors.transparent, // Removed solid background
+                  backgroundColor: Colors.transparent,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
@@ -251,6 +350,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
           children: [
             if (!editing) _buildHeader(),
             if (!editing) const SizedBox(height: 28),
+
+            // ── DRIVER AVAILABILITY TOGGLE ──
+            if (!editing) ...[
+              _buildAvailabilityToggle(),
+              const SizedBox(height: 16),
+              _buildOrderPreferenceCard(),
+              const SizedBox(height: 16),
+            ],
+
             if (editing) _buildEditForm() else _buildInfoCard(),
             if (message.isNotEmpty) ...[
               const SizedBox(height: 16),
@@ -273,6 +381,199 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+
+  // ── AVAILABILITY TOGGLE WIDGET ──
+  Widget _buildAvailabilityToggle() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: _isOnline ? AppColors.success.withOpacity(0.08) : AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: _isOnline ? AppColors.success : AppColors.border,
+          width: 1.5,
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(
+              color: _isOnline ? AppColors.success : AppColors.textSecondary,
+              shape: BoxShape.circle,
+              boxShadow: [
+                if (_isOnline)
+                  BoxShadow(
+                    color: AppColors.success.withOpacity(0.5),
+                    blurRadius: 6,
+                    spreadRadius: 2,
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _isOnline ? 'You are Online' : 'You are Offline',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: _isOnline ? AppColors.success : AppColors.textPrimary,
+                  ),
+                ),
+                Text(
+                  _isOnline ? 'Ready to receive orders' : 'Tap to go online',
+                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          Transform.scale(
+            scale: 0.8,
+            child: Switch(
+              value: _isOnline,
+              onChanged: _isUpdatingStatus ? null : (_) => _toggleOnlineStatus(),
+              activeColor: Colors.white,
+              activeTrackColor: AppColors.success,
+              inactiveThumbColor: Colors.white,
+              inactiveTrackColor: AppColors.border,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── ORDER PREFERENCE CARD ──
+  Widget _buildOrderPreferenceCard() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.tune_rounded, size: 16, color: AppColors.burgundy),
+              const SizedBox(width: 8),
+              const Text(
+                'Orders you accept',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Admin uses this when building trips for you.',
+            style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              _buildPreferenceOption(
+                value: 'solo',
+                icon: Icons.local_shipping_outlined,
+                title: 'Solo only',
+                subtitle: 'One order per trip.',
+              ),
+              const SizedBox(width: 10),
+              _buildPreferenceOption(
+                value: 'both',
+                icon: Icons.route_outlined,
+                title: 'Group OK',
+                subtitle: 'Multi-stop trips too.',
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPreferenceOption({
+    required String value,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
+    final selected = _orderPreference == value;
+
+    return Expanded(
+      child: InkWell(
+        onTap: _isUpdatingPreference ? null : () => _setOrderPreference(value),
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          decoration: BoxDecoration(
+            color: selected
+                ? AppColors.burgundy.withOpacity(0.06)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected ? AppColors.burgundy : AppColors.border,
+              width: selected ? 1.6 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    icon,
+                    size: 16,
+                    color: selected
+                        ? AppColors.burgundy
+                        : AppColors.textSecondary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: selected
+                          ? AppColors.burgundy
+                          : AppColors.textPrimary,
+                    ),
+                  ),
+                  if (_isUpdatingPreference && selected) ...[
+                    const SizedBox(width: 6),
+                    const SizedBox(
+                      width: 11,
+                      height: 11,
+                      child: CircularProgressIndicator(strokeWidth: 1.8),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                subtitle,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textSecondary,
+                  height: 1.3,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -374,8 +675,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _infoRow(
             icon: Icons.work_outline_rounded,
             label: 'Working status',
-            value: profile?['status'] ?? 'offline',
+            value: _isOnline ? 'available' : 'offline',
             isPill: true,
+          ),
+          _divider(),
+          _infoRow(
+            icon: Icons.tune_rounded,
+            label: 'Order preference',
+            value: _orderPreference == 'solo' ? 'Solo only' : 'Group OK',
           ),
         ],
       ),
@@ -523,7 +830,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             controller: nameController,
             maxLength: 100,
             textCapitalization: TextCapitalization.words,
-            style: const TextStyle(color: Colors.black), // Changed for visibility
+            style: const TextStyle(color: Colors.black),
             decoration: const InputDecoration(
               counterText: '',
               prefixIcon: Icon(Icons.person_outline_rounded,
@@ -537,7 +844,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             controller: phoneController,
             maxLength: 20,
             keyboardType: TextInputType.phone,
-            style: const TextStyle(color: Colors.black), // Changed for visibility
+            style: const TextStyle(color: Colors.black),
             decoration: const InputDecoration(
               counterText: '',
               prefixIcon: Icon(Icons.phone_outlined,
@@ -551,7 +858,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             controller: licenseController,
             maxLength: 50,
             textCapitalization: TextCapitalization.characters,
-            style: const TextStyle(color: Colors.black), // Changed for visibility
+            style: const TextStyle(color: Colors.black),
             decoration: const InputDecoration(
               counterText: '',
               prefixIcon: Icon(Icons.badge_outlined,

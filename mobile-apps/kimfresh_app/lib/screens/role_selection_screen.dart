@@ -60,7 +60,6 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen> {
                         'assets/logo.png',
                         height: 80,
                         fit: BoxFit.contain,
-                        color: AppColors.textPrimary,
                       ),
                     ),
                   ),

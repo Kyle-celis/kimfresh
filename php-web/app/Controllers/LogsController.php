@@ -45,28 +45,38 @@ class LogsController extends Controller
 
         $pdf = new KimFreshPdf();
         $pdf->title = 'KimFresh Activity Logs';
+        $pdf->subtitle = 'Activity Log Export';
+        $pdf->AliasNbPages();
         $pdf->AddPage();
-        $pdf->SetFont('Arial', '', 10);
-        $pdf->SetTextColor(0, 0, 0);
+        $pdf->SetAutoPageBreak(true, 18);
 
-        // Header
-        $pdf->SetFont('Arial', 'B', 10);
+        $pdf->SetFont('Arial', 'B', 9);
         $pdf->SetFillColor(195, 66, 0);
         $pdf->SetTextColor(255, 255, 255);
+        $pdf->SetDrawColor(195, 66, 0);
         $pdf->Cell(50, 8, 'Admin Name', 1, 0, 'C', true);
-        $pdf->Cell(80, 8, 'Action', 1, 0, 'C', true);
-        $pdf->Cell(40, 8, 'Timestamp', 1, 1, 'C', true);
+        $pdf->Cell(90, 8, 'Action', 1, 0, 'C', true);
+        $pdf->Cell(50, 8, 'Timestamp', 1, 1, 'C', true);
 
-        // Data
         $pdf->SetFont('Arial', '', 9);
         $pdf->SetTextColor(0, 0, 0);
+        $pdf->SetDrawColor(200, 200, 200);
         $rows = $model->getAllForPdf($is_superadmin, $current_admin_id);
+        $fill = false; $count = 0;
         while ($row = $rows->fetch_assoc()) {
-            $admin = $row['admin_name'] ? htmlspecialchars($row['admin_name']) : 'System';
-            $pdf->Cell(50, 8, substr($admin, 0, 30), 1, 0, 'L');
-            $pdf->Cell(80, 8, substr(htmlspecialchars($row['action']), 0, 60), 1, 0, 'L');
-            $pdf->Cell(40, 8, date('M d, Y h:i A', strtotime($row['timestamp'])), 1, 1, 'C');
+            $count++;
+            $pdf->SetFillColor($fill ? 245 : 255, $fill ? 245 : 255, $fill ? 245 : 255);
+            $fill = !$fill;
+            // FPDF core fonts are Latin-1, not HTML: convert instead of escaping.
+            $admin  = $row['admin_name'] ? mb_convert_encoding($row['admin_name'], 'ISO-8859-1', 'UTF-8') : 'System';
+            $action = mb_convert_encoding($row['action'] ?? '', 'ISO-8859-1', 'UTF-8');
+            $pdf->Cell(50, 8, substr($admin, 0, 30), 1, 0, 'L', true);
+            $pdf->Cell(90, 8, substr($action, 0, 60), 1, 0, 'L', true);
+            $pdf->Cell(50, 8, date('M d, Y h:i A', strtotime($row['timestamp'])), 1, 1, 'C', true);
         }
+        $pdf->Ln(3);
+        $pdf->SetFont('Arial', 'B', 9);
+        $pdf->Cell(0, 7, 'Total log entries: ' . $count, 0, 1, 'L');
 
         $pdf->Output('D', 'KimFresh_Activity_Logs.pdf');
         exit();

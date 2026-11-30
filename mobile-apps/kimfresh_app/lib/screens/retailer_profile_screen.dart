@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
 import '../services/api.dart';
 import '../theme/colors.dart';
 import 'login_screen.dart';
@@ -19,11 +18,11 @@ class _RetailerProfileScreenState extends State<RetailerProfileScreen> {
   bool loading = true;
   bool editing = false;
   bool saving = false;
-  bool _pinningLocation = false;
   String message = '';
   bool _ok = false;
 
   final nameController = TextEditingController();
+  final storeNameController = TextEditingController();
   final phoneController = TextEditingController();
   final addressController = TextEditingController();
 
@@ -36,6 +35,7 @@ class _RetailerProfileScreenState extends State<RetailerProfileScreen> {
   @override
   void dispose() {
     nameController.dispose();
+    storeNameController.dispose();
     phoneController.dispose();
     addressController.dispose();
     super.dispose();
@@ -49,6 +49,7 @@ class _RetailerProfileScreenState extends State<RetailerProfileScreen> {
       profile = data;
       loading = false;
       nameController.text = data['name'] ?? '';
+      storeNameController.text = data['store_name'] ?? data['name'] ?? '';
       phoneController.text = data['phone'] ?? '';
       addressController.text = data['address'] ?? '';
     });
@@ -65,6 +66,7 @@ class _RetailerProfileScreenState extends State<RetailerProfileScreen> {
       nameController.text.trim(),
       phoneController.text.trim(),
       addressController.text.trim(),
+      storeName: storeNameController.text.trim(),
     );
 
     if (!mounted) return;
@@ -83,60 +85,6 @@ class _RetailerProfileScreenState extends State<RetailerProfileScreen> {
         _ok = false;
       });
     }
-  }
-
-  Future<void> _pinStoreLocation() async {
-    setState(() {
-      _pinningLocation = true;
-      message = '';
-    });
-
-    try {
-      final enabled = await Geolocator.isLocationServiceEnabled();
-      if (!enabled) {
-        _showMessage('Please enable location services', ok: false);
-        return;
-      }
-
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
-        _showMessage('Location permission denied', ok: false);
-        return;
-      }
-
-      final pos = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-      ).timeout(const Duration(seconds: 12));
-
-      final ok = await ApiService.saveRetailerGPS(
-        widget.retailerId,
-        pos.latitude,
-        pos.longitude,
-      );
-
-      if (!mounted) return;
-      _showMessage(
-        ok ? 'Store location saved successfully!' : 'Failed to save location. Try again.',
-        ok: ok,
-      );
-    } on TimeoutException {
-      _showMessage('GPS timed out. Try again outdoors.', ok: false);
-    } catch (e) {
-      _showMessage('GPS error: $e', ok: false);
-    } finally {
-      if (mounted) setState(() => _pinningLocation = false);
-    }
-  }
-
-  void _showMessage(String msg, {required bool ok}) {
-    if (!mounted) return;
-    setState(() {
-      message = msg;
-      _ok = ok;
-    });
   }
 
   Future<void> _confirmLogout() async {
@@ -262,15 +210,15 @@ class _RetailerProfileScreenState extends State<RetailerProfileScreen> {
                 width: 64,
                 decoration: const BoxDecoration(color: AppColors.brand, shape: BoxShape.circle),
                 child: Center(
-                  child: Text(
-                    _initials(profile?['name']),
+                  child:                  Text(
+                    _initials(profile?['store_name'] ?? profile?['name']),
                     style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700),
                   ),
                 ),
               ),
               const SizedBox(height: 14),
               Text(
-                profile?['name'] ?? 'Retailer',
+                profile?['store_name'] ?? profile?['name'] ?? 'Retailer',
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.text),
                 textAlign: TextAlign.center,
               ),
@@ -302,8 +250,6 @@ class _RetailerProfileScreenState extends State<RetailerProfileScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        _pinLocationCard(),
-        const SizedBox(height: 12),
         Container(
           decoration: BoxDecoration(
             color: AppColors.surface,
@@ -313,6 +259,10 @@ class _RetailerProfileScreenState extends State<RetailerProfileScreen> {
           ),
           child: Column(
             children: [
+              _info(icon: Icons.storefront_outlined, label: 'Store name', value: profile?['store_name']),
+              _divider(),
+              _info(icon: Icons.person_outline_rounded, label: 'Owner', value: profile?['name']),
+              _divider(),
               _info(icon: Icons.mail_outline_rounded, label: 'Email', value: profile?['email']),
               _divider(),
               _info(icon: Icons.phone_outlined, label: 'Phone', value: profile?['phone']),
@@ -339,58 +289,6 @@ class _RetailerProfileScreenState extends State<RetailerProfileScreen> {
     );
   }
 
-  Widget _pinLocationCard() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppColors.rLg),
-        border: Border.all(color: AppColors.border),
-        boxShadow: AppColors.cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                height: 36,
-                width: 36,
-                decoration: BoxDecoration(
-                  color: AppColors.brand.withOpacity(0.08),
-                  borderRadius: BorderRadius.circular(AppColors.rSm),
-                ),
-                child: const Icon(Icons.my_location_rounded, size: 18, color: AppColors.brand),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Store location', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.text)),
-                    SizedBox(height: 2),
-                    Text('Share your GPS so the driver can find you.', style: TextStyle(fontSize: 12, color: AppColors.muted)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          SizedBox(
-            height: 44,
-            child: ElevatedButton.icon(
-              onPressed: _pinningLocation ? null : _pinStoreLocation,
-              icon: _pinningLocation
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Icon(Icons.pin_drop_rounded, size: 18),
-              label: Text(_pinningLocation ? 'Getting your location…' : 'Pin my store location'),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _editView() {
     return Container(
       padding: const EdgeInsets.all(20),
@@ -408,9 +306,17 @@ class _RetailerProfileScreenState extends State<RetailerProfileScreen> {
           const Text('Keep your contact information up to date.', style: TextStyle(fontSize: 13, color: AppColors.muted, height: 1.4)),
           const SizedBox(height: 20),
           TextField(
+            controller: storeNameController,
+            maxLength: 150,
+            textCapitalization: TextCapitalization.words,
+            decoration: _decoration(label: 'Store name', icon: Icons.storefront_outlined).copyWith(counterText: ''),
+          ),
+          const SizedBox(height: 14),
+          TextField(
             controller: nameController,
             maxLength: 100,
-            decoration: _decoration(label: 'Name', icon: Icons.person_outline_rounded).copyWith(counterText: ''),
+            textCapitalization: TextCapitalization.words,
+            decoration: _decoration(label: 'Owner name', icon: Icons.person_outline_rounded).copyWith(counterText: ''),
           ),
           const SizedBox(height: 14),
           TextField(

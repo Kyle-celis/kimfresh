@@ -10,7 +10,7 @@ unset($qs['page']);
 $qsBase = http_build_query($qs);
 $qsSuffix = $qsBase !== '' ? '&' . $qsBase : '';
 
-// Window: current Â±2, clamped
+// Window: current ±2, clamped
 $start = max(1, $page - 2);
 $end   = min($total_pages, $page + 2);
 ?>

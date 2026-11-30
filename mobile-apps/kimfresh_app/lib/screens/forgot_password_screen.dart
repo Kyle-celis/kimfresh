@@ -3,6 +3,9 @@ import '../services/api.dart'; // 👈 Use the central API
 import '../theme/colors.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
+  final String? role;
+  const ForgotPasswordScreen({super.key, this.role});
+
   @override
   _ForgotPasswordScreenState createState() => _ForgotPasswordScreenState();
 }
@@ -35,7 +38,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     });
 
     // 🔥 USE ApiService INSTEAD OF HTTP
-    final result = await ApiService.forgotPassword(emailController.text.trim());
+    final result = await ApiService.forgotPassword(emailController.text.trim(), role: widget.role);
 
     if (!mounted) return;
     setState(() => _isLoading = false);
@@ -72,7 +75,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     final result = await ApiService.resetPassword(
         _userEmail,
         otpController.text.trim(),
-        newPasswordController.text
+        newPasswordController.text,
+        role: widget.role,
     );
 
     if (!mounted) return;
@@ -129,7 +133,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           ),
           const SizedBox(height: 12),
           const Text(
-            'Enter your email address to receive a 1-minute OTP.',
+            'Enter your email address to receive a 10-minute OTP.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 14, color: AppColors.muted),
           ),
@@ -193,6 +197,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 14, color: AppColors.muted),
           ),
+          const SizedBox(height: 8),
+          const Text(
+            'Check your inbox and spam folder.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: AppColors.muted),
+          ),
           const SizedBox(height: 32),
 
           TextFormField(
@@ -219,7 +229,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             obscureText: _obscureNew,
             validator: (v) {
               if (v == null || v.isEmpty) return 'Password is required';
-              if (v.length < 6) return 'Use at least 6 characters';
+              if (v.length < 8) return 'Use at least 8 characters';
+              if (v.length > 72) return 'Use at most 72 characters';
+              if (!RegExp(r'[A-Za-z]').hasMatch(v) ||
+                  !RegExp(r'[0-9]').hasMatch(v)) {
+                return 'Include at least one letter and one number';
+              }
               return null;
             },
             decoration: InputDecoration(

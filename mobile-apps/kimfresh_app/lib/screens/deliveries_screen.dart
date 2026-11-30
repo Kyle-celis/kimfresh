@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:fl_chart/fl_chart.dart';
 import '../services/api.dart';
 import '../services/ble_service.dart';
 import 'package:geolocator/geolocator.dart';
@@ -17,6 +18,26 @@ import 'sensor_history_screen.dart';
 import 'profile_screen.dart';
 import 'delivery_history_screen.dart';
 import 'driver_map_screen.dart';
+
+class _T {
+  static const brand = AppColors.brand;
+  static const bg = AppColors.canvas;
+  static const surface = AppColors.surface;
+  static const border = AppColors.border;
+  static const text = AppColors.textPrimary;
+  static const muted = AppColors.textSecondary;
+  static const success = AppColors.success;
+  static const error = AppColors.danger;
+  static const warning = AppColors.warning;
+
+  static const rSm = AppColors.rSm;
+  static const rMd = AppColors.rMd;
+  static const rLg = AppColors.rLg;
+  static const sXs = AppColors.sXs;
+  static const sSm = AppColors.sSm;
+  static const sMd = AppColors.sMd;
+  static const sLg = AppColors.sLg;
+}
 
 class DeliveriesScreen extends StatefulWidget {
   final int driverId;
@@ -32,123 +53,11 @@ class DeliveriesScreen extends StatefulWidget {
   State<DeliveriesScreen> createState() => _DeliveriesScreenState();
 }
 
-class SlideToActionButton extends StatefulWidget {
-  final String label;
-  final Color color;
-  final VoidCallback onConfirmed;
-
-  const SlideToActionButton({
-    super.key,
-    required this.label,
-    required this.color,
-    required this.onConfirmed,
-  });
-
-  @override
-  State<SlideToActionButton> createState() => _SlideToActionButtonState();
-}
-
-class _SlideToActionButtonState extends State<SlideToActionButton> {
-  double _dragValue = 0.0;
-  final double _thumbSize = 48.0;
-  final double _padding = 4.0;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final maxWidth = constraints.maxWidth;
-        final dragWidth = maxWidth - _thumbSize - (_padding * 2);
-
-        return Container(
-          height: _thumbSize + (_padding * 2),
-          decoration: BoxDecoration(
-            color: widget.color.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(_thumbSize),
-            border: Border.all(color: widget.color.withOpacity(0.3)),
-          ),
-          child: Stack(
-            children: [
-              Center(
-                child: AnimatedOpacity(
-                  opacity: _dragValue > 0.1 ? 0.0 : 1.0,
-                  duration: const Duration(milliseconds: 200),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.keyboard_double_arrow_right_rounded, color: widget.color, size: 20),
-                      const SizedBox(width: 8),
-                      Text(
-                        widget.label,
-                        style: TextStyle(
-                          color: widget.color,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Positioned(
-                left: _padding + (_dragValue * dragWidth),
-                top: _padding,
-                child: GestureDetector(
-                  onHorizontalDragUpdate: (details) {
-                    setState(() {
-                      _dragValue += details.primaryDelta! / dragWidth;
-                      _dragValue = _dragValue.clamp(0.0, 1.0);
-                    });
-                  },
-                  onHorizontalDragEnd: (details) {
-                    if (_dragValue > 0.85) {
-                      _dragValue = 1.0;
-                      widget.onConfirmed();
-                      Future.delayed(const Duration(milliseconds: 300), () {
-                        if (mounted) setState(() => _dragValue = 0.0);
-                      });
-                    } else {
-                      setState(() => _dragValue = 0.0);
-                    }
-                  },
-                  child: Container(
-                    width: _thumbSize,
-                    height: _thumbSize,
-                    decoration: BoxDecoration(
-                      color: widget.color,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: widget.color.withOpacity(0.4),
-                          blurRadius: 8,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.power_settings_new,
-                      color: Colors.white,
-                      size: 24,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
 class _DeliveriesScreenState extends State<DeliveriesScreen> {
   List<dynamic> deliveries = [];
   int? currentDeliveryId;
   Timer? _directGpsTimer;
-
-  bool _isOnline = false;
-  bool _isUpdatingStatus = false;
+  Timer? _idleLocationTimer;
 
   final BleService ble = BleService.instance;
 
@@ -156,6 +65,12 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
   double? currentTemp;
   double? currentHum;
   bool tempAlert = false;
+  String currentAlertLevel = 'safe';
+
+  // Graph state
+  List<double> _tempHistory = [];
+  List<double> _humHistory = [];
+  final int _maxHistoryLength = 20;
 
   String _lastAlertLevel = 'safe';
   DateTime _lastBeepTime = DateTime(0);
@@ -164,7 +79,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
   Timer? _bannerTimer;
   List<dynamic> _previousDeliveries = [];
   String _bannerMessage = '';
-  Color _bannerColor = AppColors.warning;
+  Color _bannerColor = _T.warning;
 
   DateTime _lastFgUpdate = DateTime(0);
   bool _isFetchingDeliveries = false;
@@ -179,6 +94,10 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
   StreamSubscription? _bleSub;
 
+  final List<Map<String, dynamic>> _pendingStoredReadings = [];
+  bool _storedSyncActive = false;
+  bool _flushingStoredReadings = false;
+
   @override
   void initState() {
     super.initState();
@@ -186,8 +105,6 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
   }
 
   Future<void> _initializeApp() async {
-    await ApiService.updateDriverStatus(widget.driverId, 'offline');
-
     ForegroundService.init();
     _initQueues();
     _requestPermissions();
@@ -201,30 +118,50 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     });
 
     _directGpsTimer?.cancel();
-    _directGpsTimer = Timer.periodic(const Duration(seconds: 10), (timer) async {
+    _directGpsTimer = Timer.periodic(const Duration(seconds: 10), (
+      timer,
+    ) async {
       if (_gpsOrderId == null) return;
-
       try {
         final pos = await Geolocator.getCurrentPosition(
           desiredAccuracy: LocationAccuracy.high,
         );
-        debugPrint('📡 DIRECT GPS: ${pos.latitude}, ${pos.longitude} for order $_gpsOrderId');
-
         await ApiService.saveDriverLocation(
-            _gpsOrderId!,
-            widget.driverId,
-            pos.latitude,
-            pos.longitude
+          _gpsOrderId!,
+          widget.driverId,
+          pos.latitude,
+          pos.longitude,
         );
       } catch (e) {
         debugPrint('📡 DIRECT GPS error: $e');
       }
     });
 
+    // Report the driver's position even while idle so the server can rank
+    // available drivers by proximity when auto-assigning an order.
+    _idleLocationTimer?.cancel();
+    _idleLocationTimer = Timer.periodic(const Duration(seconds: 60), (
+      timer,
+    ) async {
+      if (_gpsOrderId != null) return;
+      try {
+        final pos = await Geolocator.getCurrentPosition(
+          desiredAccuracy: LocationAccuracy.low,
+        );
+        await ApiService.saveDriverLocation(
+          0,
+          widget.driverId,
+          pos.latitude,
+          pos.longitude,
+        );
+      } catch (e) {
+        debugPrint('📡 Idle GPS heartbeat error: $e');
+      }
+    });
+
     _connectivitySub = Connectivity().onConnectivityChanged.listen((results) {
       final online = results.any((r) => r != ConnectivityResult.none);
       if (online) {
-        debugPrint('Connectivity restored — flushing retry queues');
         _gpsQueue.flush();
         _sensorQueue.flush();
       }
@@ -234,28 +171,26 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
   void _initQueues() {
     _gpsQueue = RetryQueue(
       name: 'gps',
-      send: (item) async {
-        return await ApiService.saveDriverLocation(
-          item['order_id'] as int,
-          widget.driverId,
-          (item['lat'] as num).toDouble(),
-          (item['lng'] as num).toDouble(),
-        );
-      },
+      send: (item) async => await ApiService.saveDriverLocation(
+        item['order_id'] as int,
+        widget.driverId,
+        (item['lat'] as num).toDouble(),
+        (item['lng'] as num).toDouble(),
+      ),
     );
-
     _sensorQueue = RetryQueue(
       name: 'sensor',
-      send: (item) async {
-        return await ApiService.saveSensorData(
-          item['delivery_id'] as int,
-          (item['temperature'] as num).toDouble(),
-          (item['humidity'] as num).toDouble(),
-          item['is_alert'] == true,
-        );
-      },
+      send: (item) async => await ApiService.saveSensorData(
+        item['delivery_id'] as int,
+        (item['temperature'] as num).toDouble(),
+        (item['humidity'] as num).toDouble(),
+        item['is_alert'] == true,
+        readingTimestamp: item['reading_timestamp'] is String
+            ? DateTime.tryParse(item['reading_timestamp'] as String)
+            : null,
+        dedupKey: item['dedup_key']?.toString(),
+      ),
     );
-
     unawaited(_gpsQueue.init());
     unawaited(_sensorQueue.init());
   }
@@ -272,7 +207,9 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Bluetooth permission is required to connect to the sensor.'),
+            content: Text(
+              'Bluetooth permission is required to connect to the sensor.',
+            ),
             backgroundColor: Colors.red,
           ),
         );
@@ -284,29 +221,24 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
   void dispose() {
     _refreshTimer?.cancel();
     _bannerTimer?.cancel();
+    _idleLocationTimer?.cancel();
     _stopGpsUpdates();
     _connectivitySub?.cancel();
     _bleSub?.cancel();
     _gpsQueue.dispose();
     _sensorQueue.dispose();
-
     super.dispose();
   }
 
   void _startGpsUpdates(int orderId) {
     if (_gpsOrderId == orderId) return;
     _gpsOrderId = orderId;
-    debugPrint('GPS: delegating to foreground service for order $orderId');
-
     ForegroundService.start().then((_) {
       ForegroundService.setActiveOrder(orderId);
     });
   }
 
   void _stopGpsUpdates() {
-    if (_gpsOrderId != null) {
-      debugPrint('GPS: stopping foreground GPS for order $_gpsOrderId');
-    }
     _gpsOrderId = null;
     ForegroundService.setActiveOrder(0);
   }
@@ -332,10 +264,6 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     final orderId = _parseInt(active['order_id']);
     if (orderId != null) {
       _startGpsUpdates(orderId);
-
-      if (_directGpsTimer == null || !_directGpsTimer!.isActive) {
-        debugPrint('📡 Starting background GPS timer for order $orderId');
-      }
     }
   }
 
@@ -351,15 +279,42 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
           return;
         }
 
+        if (data['type'] == 'sync_begin') {
+          _storedSyncActive = true;
+          _pendingStoredReadings.clear();
+          debugPrint('BLE sync: ${data['count']} stored readings incoming');
+          return;
+        }
+
+        if (data['type'] == 'stored') {
+          if (!_storedSyncActive) return;
+          _pendingStoredReadings.add(Map<String, dynamic>.from(data));
+          return;
+        }
+
+        if (data['type'] == 'sync_end') {
+          _storedSyncActive = false;
+          unawaited(_flushPendingStoredReadings());
+          return;
+        }
+
         if (data['type'] == 'live') {
           if (!mounted) return;
-
           final alertLevel = data['alert_level'] ?? 'safe';
+          final newTemp = (data['temperature'] as num?)?.toDouble() ?? 0.0;
+          final newHum = (data['humidity'] as num?)?.toDouble() ?? 0.0;
 
           setState(() {
-            currentTemp = data['temperature'];
-            currentHum = data['humidity'];
+            currentTemp = newTemp;
+            currentHum = newHum;
+            currentAlertLevel = alertLevel;
             tempAlert = alertLevel != 'safe';
+
+            _tempHistory.add(newTemp);
+            _humHistory.add(newHum);
+            if (_tempHistory.length > _maxHistoryLength)
+              _tempHistory.removeAt(0);
+            if (_humHistory.length > _maxHistoryLength) _humHistory.removeAt(0);
           });
 
           if (alertLevel != 'safe' && alertLevel != _lastAlertLevel) {
@@ -370,7 +325,8 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
           }
 
           if (currentTemp != null && currentHum != null) {
-            if (DateTime.now().difference(_lastFgUpdate) > const Duration(seconds: 5)) {
+            if (DateTime.now().difference(_lastFgUpdate) >
+                const Duration(seconds: 5)) {
               _lastFgUpdate = DateTime.now();
               ForegroundService.updateTemp(
                 currentTemp!,
@@ -378,9 +334,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
                 alert: tempAlert,
               );
             }
-          }
 
-          if (currentTemp != null && currentHum != null) {
             final activeDeliveries = deliveries.where((d) {
               if (d is! Map) return false;
               final status = _effectiveStatus(Map<String, dynamic>.from(d));
@@ -395,7 +349,8 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
                   'temperature': currentTemp!,
                   'humidity': currentHum!,
                   'is_alert': tempAlert,
-                  'dedup_key': 'sensor:$dId:${DateTime.now().millisecondsSinceEpoch ~/ 5000}',
+                  'dedup_key':
+                      'sensor:$dId:${DateTime.now().millisecondsSinceEpoch ~/ 5000}',
                 });
               }
             }
@@ -407,19 +362,130 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     }
   }
 
+  int? _deliveryIdForStoredSync() {
+    for (final delivery in deliveries) {
+      if (delivery is! Map) continue;
+      final card = Map<String, dynamic>.from(delivery);
+      final status = _effectiveStatus(card);
+      if (status == 'picked_up' || status == 'in_transit') {
+        return _parseInt(card['delivery_id']);
+      }
+    }
+    return currentDeliveryId;
+  }
+
+  Future<void> _flushPendingStoredReadings() async {
+    if (_flushingStoredReadings) return;
+    _flushingStoredReadings = true;
+
+    try {
+      if (_pendingStoredReadings.isEmpty) {
+        await ble.ackStoredSync();
+        return;
+      }
+
+      final fallbackDeliveryId = _deliveryIdForStoredSync();
+      final records = List<Map<String, dynamic>>.from(_pendingStoredReadings);
+      _pendingStoredReadings.clear();
+
+      final latestSeqBySession = <int, int>{};
+      for (final record in records) {
+        final session = (record['session'] as num?)?.toInt() ?? 0;
+        final seq = (record['seq'] as num?)?.toInt() ?? 0;
+        if (seq > (latestSeqBySession[session] ?? 0)) {
+          latestSeqBySession[session] = seq;
+        }
+      }
+
+      final now = DateTime.now();
+      final items = <Map<String, dynamic>>[];
+      final unassigned = <Map<String, dynamic>>[];
+      for (final record in records) {
+        final storedDeliveryId = (record['delivery_id'] as num?)?.toInt() ?? 0;
+        final deliveryId = storedDeliveryId > 0
+            ? storedDeliveryId
+            : fallbackDeliveryId;
+        if (deliveryId == null) {
+          unassigned.add(record);
+          continue;
+        }
+
+        final session = (record['session'] as num?)?.toInt() ?? 0;
+        final epoch = (record['epoch'] as num?)?.toInt() ?? 0;
+        final seq = (record['seq'] as num?)?.toInt() ?? 0;
+        final DateTime timestamp;
+        if (epoch > 0) {
+          timestamp = DateTime.fromMillisecondsSinceEpoch(epoch * 1000);
+        } else {
+          final latestSeq = latestSeqBySession[session] ?? seq;
+          final steps = latestSeq > seq ? latestSeq - seq : 0;
+          timestamp = now.subtract(Duration(seconds: steps * 20));
+        }
+
+        items.add({
+          'delivery_id': deliveryId,
+          'temperature': (record['temperature'] as num).toDouble(),
+          'humidity': (record['humidity'] as num).toDouble(),
+          'is_alert': record['is_alert'] == true,
+          'reading_timestamp': timestamp.toIso8601String(),
+          'dedup_key': 'ble:${record['session']}:${record['seq']}:$deliveryId',
+        });
+      }
+
+      _pendingStoredReadings.addAll(unassigned);
+      if (items.isEmpty) {
+        debugPrint('BLE sync: waiting for a delivery before saving readings');
+        return;
+      }
+
+      await _sensorQueue.enqueueAll(items);
+      if (unassigned.isEmpty) {
+        await ble.ackStoredSync();
+      }
+
+      if (mounted) {
+        _showBanner(
+          '${items.length} stored sensor reading${items.length == 1 ? '' : 's'} synchronized',
+          _T.success,
+        );
+      }
+    } finally {
+      _flushingStoredReadings = false;
+    }
+  }
+
+  void _syncActiveDeliveryToDevice() {
+    final deliveryId = _deliveryIdForStoredSync();
+    unawaited(ble.setActiveDelivery(deliveryId ?? 0));
+  }
+
+  void _maybeFlushPendingStoredReadings() {
+    if (_pendingStoredReadings.isNotEmpty) {
+      unawaited(_flushPendingStoredReadings());
+    }
+  }
+
   Future<void> _playAlarm(String level) async {
     if (DateTime.now().difference(_lastBeepTime).inSeconds < 5) return;
     _lastBeepTime = DateTime.now();
 
     if (level == 'warning') {
       for (int i = 0; i < 3; i++) {
-        FlutterRingtonePlayer().playAlarm(looping: false, volume: 1.0, asAlarm: true);
+        FlutterRingtonePlayer().playAlarm(
+          looping: false,
+          volume: 1.0,
+          asAlarm: true,
+        );
         HapticFeedback.heavyImpact();
         await Future.delayed(const Duration(milliseconds: 1000));
       }
     } else if (level == 'critical') {
       for (int i = 0; i < 10; i++) {
-        FlutterRingtonePlayer().playAlarm(looping: false, volume: 1.0, asAlarm: true);
+        FlutterRingtonePlayer().playAlarm(
+          looping: false,
+          volume: 1.0,
+          asAlarm: true,
+        );
         HapticFeedback.heavyImpact();
         await Future.delayed(const Duration(milliseconds: 1000));
       }
@@ -430,6 +496,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      backgroundColor: Colors.transparent,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -438,15 +505,30 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
           builder: (context, setModalState) {
             return Container(
               height: MediaQuery.of(context).size.height * 0.6,
+              decoration: const BoxDecoration(
+                color: _T.surface,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+              ),
               padding: const EdgeInsets.all(16),
               child: Column(
                 children: [
                   Container(
-                    width: 40, height: 4,
-                    decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(2)),
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: _T.border,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                   const SizedBox(height: 16),
-                  const Text('Select ESP32 Sensor', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  const Text(
+                    'Select ESP32 Sensor',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: _T.text,
+                    ),
+                  ),
                   const SizedBox(height: 16),
                   Expanded(
                     child: StreamBuilder<List<ScanResult>>(
@@ -455,40 +537,53 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
                         if (!snapshot.hasData) {
                           return const Center(child: Text('Starting scan...'));
                         }
-
                         final results = snapshot.data!;
-
-                        if (results.isNotEmpty) {
-                          debugPrint("📡 PHONE SEES ${results.length} DEVICES");
-                          for (var r in results) {
-                            debugPrint("   -> Name: '${r.advertisementData.advName}' | MAC: ${r.device.remoteId}");
-                          }
-                        }
-
                         if (results.isEmpty) {
-                          return const Center(child: Text('Scanning for nearby devices...'));
+                          return const Center(
+                            child: Text('Scanning for nearby devices...'),
+                          );
                         }
-
                         return ListView.builder(
                           itemCount: results.length,
                           itemBuilder: (context, i) {
                             final device = results[i].device;
-                            final rawName = results[i].advertisementData.advName;
-                            final displayName = rawName.isNotEmpty ? rawName : 'Unknown Device (${device.remoteId})';
+                            final rawName =
+                                results[i].advertisementData.advName;
+                            final displayName = rawName.isNotEmpty
+                                ? rawName
+                                : 'Unknown Device (${device.remoteId})';
 
                             return ListTile(
-                              leading: const Icon(Icons.bluetooth, color: AppColors.burgundy),
-                              title: Text(displayName),
+                              leading: const Icon(
+                                Icons.bluetooth,
+                                color: _T.brand,
+                              ),
+                              title: Text(
+                                displayName,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                               subtitle: Text(device.remoteId.toString()),
                               onTap: () async {
                                 ble.stopScan();
                                 Navigator.pop(context);
-                                await Future.delayed(const Duration(milliseconds: 500));
-                                final messenger = ScaffoldMessenger.of(this.context);
-                                messenger.showSnackBar(
-                                  SnackBar(content: Text('Connecting to $displayName...')),
+                                await Future.delayed(
+                                  const Duration(milliseconds: 500),
                                 );
-                                final success = await ble.connectToDevice(device);
+                                final messenger = ScaffoldMessenger.of(
+                                  this.context,
+                                );
+                                messenger.showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Connecting to $displayName...',
+                                    ),
+                                  ),
+                                );
+                                final success = await ble.connectToDevice(
+                                  device,
+                                );
                                 if (!mounted) return;
                                 if (success) {
                                   setState(() => bleStatus = 'Connected');
@@ -530,12 +625,15 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     setState(() => _isFetchingDeliveries = true);
 
     try {
-      final List<dynamic> data = await ApiService.getDeliveries(widget.driverId);
+      final List<dynamic> data = await ApiService.getDeliveries(
+        widget.driverId,
+      );
       if (!mounted) return;
 
       final activeData = data.where((item) {
         if (item is Map) {
-          return item['delivery_status'] != 'delivered' && item['delivery_status'] != 'rejected';
+          return item['delivery_status'] != 'delivered' &&
+              item['delivery_status'] != 'rejected';
         }
         return true;
       }).toList();
@@ -556,41 +654,67 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
 
       if (active != null) {
         _gpsOrderId = _parseInt(active['order_id']);
-        debugPrint('📍 GPS Order ID set to: $_gpsOrderId');
       }
 
       if (_previousDeliveries.isEmpty) {
         _previousDeliveries = List.from(activeData);
         setState(() {
           deliveries = activeData;
-          currentDeliveryId = active != null ? _parseInt(active['delivery_id']) : null;
+          currentDeliveryId = active != null
+              ? _parseInt(active['delivery_id'])
+              : null;
         });
         _syncGpsWithDeliveries(activeData);
+        _syncActiveDeliveryToDevice();
+        _maybeFlushPendingStoredReadings();
         return;
       }
 
-      final oldIds = _previousDeliveries.whereType<Map>().map((d) => d['order_id']?.toString()).where((id) => id != null).toSet();
-      final newIds = activeData.whereType<Map>().map((d) => d['order_id']?.toString()).where((id) => id != null).toSet();
+      final oldIds = _previousDeliveries
+          .whereType<Map>()
+          .map((d) => d['order_id']?.toString())
+          .where((id) => id != null)
+          .toSet();
+      final newIds = activeData
+          .whereType<Map>()
+          .map((d) => d['order_id']?.toString())
+          .where((id) => id != null)
+          .toSet();
       final removed = oldIds.difference(newIds);
       final added = newIds.difference(oldIds);
 
       if (removed.isNotEmpty) {
-        if (_justDeliveredOrderId != null && removed.contains(_justDeliveredOrderId.toString())) {
-          _showBanner('Order #$_justDeliveredOrderId delivered successfully!', AppColors.success);
+        if (_justDeliveredOrderId != null &&
+            removed.contains(_justDeliveredOrderId.toString())) {
+          _showBanner(
+            'Order #$_justDeliveredOrderId delivered successfully!',
+            _T.success,
+          );
           _justDeliveredOrderId = null;
         } else {
-          _showBanner('Order #${removed.first} was reassigned', AppColors.warning);
+          _showBanner('Order #${removed.first} was reassigned', _T.warning);
         }
       } else if (added.isNotEmpty) {
-        _showBanner('New order #${added.first} assigned', AppColors.success);
+        _showBanner('New order #${added.first} assigned', _T.success);
+      }
+
+      if (activeData.isEmpty && _previousDeliveries.isNotEmpty) {
+        _showBanner(
+          'No pending orders right now — new assignments will appear automatically.',
+          _T.brand,
+        );
       }
 
       _previousDeliveries = List.from(activeData);
       setState(() {
         deliveries = activeData;
-        currentDeliveryId = active != null ? _parseInt(active['delivery_id']) : null;
+        currentDeliveryId = active != null
+            ? _parseInt(active['delivery_id'])
+            : null;
       });
       _syncGpsWithDeliveries(activeData);
+      _syncActiveDeliveryToDevice();
+      _maybeFlushPendingStoredReadings();
     } catch (e) {
       debugPrint('Error loading deliveries: $e');
     } finally {
@@ -609,10 +733,13 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     });
   }
 
-  Future<void> updateStatus(dynamic rawDeliveryId, String status, {int? orderId}) async {
+  Future<void> updateStatus(
+    dynamic rawDeliveryId,
+    String status, {
+    int? orderId,
+  }) async {
     final deliveryId = _parseIntOrZero(rawDeliveryId);
     if (deliveryId == 0) return;
-
     if (_updatingDeliveryId == deliveryId) return;
 
     final messenger = ScaffoldMessenger.of(context);
@@ -623,55 +750,64 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     });
 
     final now = DateTime.now().toIso8601String();
-    final result = await ApiService.updateDeliveryStatus(deliveryId, status, timestamp: now);
+    final result = await ApiService.updateDeliveryStatus(
+      deliveryId,
+      status,
+      timestamp: now,
+    );
     if (!mounted) return;
 
     if (result['success'] == true) {
       if (status == 'picked_up' || status == 'in_transit') {
-        if (orderId != null) {
-          _startGpsUpdates(orderId);
-        }
+        if (orderId != null) _startGpsUpdates(orderId);
 
         _directGpsTimer?.cancel();
-        _directGpsTimer = Timer.periodic(const Duration(seconds: 10), (timer) async {
+        _directGpsTimer = Timer.periodic(const Duration(seconds: 10), (
+          timer,
+        ) async {
           if (_gpsOrderId == null) return;
-
           try {
             final pos = await Geolocator.getCurrentPosition(
               desiredAccuracy: LocationAccuracy.high,
             );
-            debugPrint('📡 DIRECT GPS: ${pos.latitude}, ${pos.longitude} for order $_gpsOrderId');
-
             await ApiService.saveDriverLocation(
-                _gpsOrderId!,
-                widget.driverId,
-                pos.latitude,
-                pos.longitude
+              _gpsOrderId!,
+              widget.driverId,
+              pos.latitude,
+              pos.longitude,
             );
           } catch (e) {
             debugPrint('📡 DIRECT GPS error: $e');
           }
         });
-
       } else if (status == 'delivered' || status == 'rejected') {
         _directGpsTimer?.cancel();
         _stopGpsUpdates();
         ForegroundService.stop();
-
         if (status == 'delivered' && orderId != null) {
           _justDeliveredOrderId = orderId;
         }
       }
 
       messenger.showSnackBar(
-        SnackBar(content: Text('Updated to ${_label(status)}')),
+        SnackBar(
+          content: Text('Updated to ${_label(status)}'),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
       );
       await loadDeliveries();
     } else {
       messenger.showSnackBar(
         SnackBar(
           content: Text(result['message']?.toString() ?? 'Update failed'),
-          backgroundColor: AppColors.danger,
+          backgroundColor: _T.error,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
         ),
       );
     }
@@ -703,9 +839,11 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     if (orderId != null) _justDeliveredOrderId = orderId;
 
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Proof of delivery saved — order completed'),
-        backgroundColor: AppColors.success,
+      SnackBar(
+        content: const Text('Proof of delivery saved — order completed'),
+        backgroundColor: _T.success,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
     await loadDeliveries();
@@ -718,8 +856,11 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: const Text('Reject Order?'),
-        content: const Text('Are you sure you cannot deliver this order? It will be returned to the admin for reassignment.'),
+        content: const Text(
+          'Are you sure you cannot deliver this order? It will be returned to the admin for reassignment.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -727,7 +868,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Reject', style: TextStyle(color: Colors.red)),
+            child: const Text('Reject', style: TextStyle(color: _T.error)),
           ),
         ],
       ),
@@ -757,7 +898,14 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
       _stopGpsUpdates();
       ForegroundService.stop();
       messenger.showSnackBar(
-        const SnackBar(content: Text('Order rejected. Returning to admin.'), backgroundColor: Colors.red),
+        SnackBar(
+          content: const Text('Order rejected. Returning to admin.'),
+          backgroundColor: _T.error,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
       );
       await loadDeliveries();
     } else {
@@ -770,17 +918,17 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
   Color statusColor(String status) {
     switch (status) {
       case 'assigned':
-        return AppColors.warning;
+        return _T.warning;
       case 'picked_up':
         return const Color(0xFF1565C0);
       case 'in_transit':
-        return AppColors.burgundy;
+        return _T.brand;
       case 'delivered':
-        return AppColors.success;
+        return _T.success;
       case 'rejected':
-        return AppColors.danger;
+        return _T.error;
       default:
-        return AppColors.textSecondary;
+        return _T.muted;
     }
   }
 
@@ -797,185 +945,167 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.canvas,
-      appBar: AppBar(
-        titleSpacing: 16,
-        centerTitle: false,
-        backgroundColor: AppColors.canvas,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Deliveries', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: AppColors.textPrimary)),
-            Text(widget.driverName, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, fontWeight: FontWeight.w500)),
-          ],
-        ),
-        actions: [
-          if (_isFetchingDeliveries)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16.0),
-              child: Center(
-                child: SizedBox(
-                  width: 18, height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
-                    valueColor: AlwaysStoppedAnimation<Color>(AppColors.brand),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-      body: RefreshIndicator(
-        color: AppColors.burgundy,
-        onRefresh: loadDeliveries,
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.only(bottom: 100),
-          child: Column(
-            children: [
-              if (_bannerMessage.isNotEmpty)
-                Container(
-                  margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: _bannerColor,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+      backgroundColor: _T.bg,
+      body: SafeArea(
+        bottom: false,
+        child: RefreshIndicator(
+          color: _T.brand,
+          onRefresh: loadDeliveries,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.only(bottom: 100),
+            child: Column(
+              children: [
+                // -- Branded header -------------------------------------------
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
                   child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Icon(
-                        _bannerColor == AppColors.warning
-                            ? Icons.warning_amber_rounded
-                            : Icons.check_circle_outline_rounded,
-                        color: Colors.white,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          _bannerMessage,
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              if (_gpsOrderId != null)
-                Container(
-                  margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: AppColors.burgundy.withOpacity(0.08),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.burgundy.withOpacity(0.25)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.gps_fixed_rounded, size: 16, color: AppColors.burgundy),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Sharing live GPS for order #$_gpsOrderId',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.burgundy,
-                        ),
+                      Row(
+                        children: [
+                          Container(
+                            height: 40,
+                            width: 40,
+                            decoration: const BoxDecoration(
+                              color: _T.brand,
+                              shape: BoxShape.circle,
+                            ),
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.local_shipping_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'KIMFRESH',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  color: _T.text,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                              Text(
+                                'Driver • ${widget.driverName}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: _T.muted.withOpacity(0.8),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
 
-              Container(
-                margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: _isOnline ? AppColors.success.withOpacity(0.1) : AppColors.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: _isOnline ? AppColors.success : AppColors.border,
-                    width: 2,
-                  ),
-                ),
-                child: Column(
-                  children: [
-                    Row(
+                // -- Banner ---------------------------------------------------
+                if (_bannerMessage.isNotEmpty)
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _bannerColor,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
                       children: [
-                        Container(
-                          width: 12,
-                          height: 12,
-                          decoration: BoxDecoration(
-                            color: _isOnline ? AppColors.success : AppColors.textSecondary,
-                            shape: BoxShape.circle,
-                            boxShadow: [
-                              if (_isOnline)
-                                BoxShadow(
-                                  color: AppColors.success.withOpacity(0.5),
-                                  blurRadius: 8,
-                                  spreadRadius: 2,
-                                ),
-                            ],
-                          ),
+                        Icon(
+                          _bannerColor == _T.warning
+                              ? Icons.warning_amber_rounded
+                              : Icons.check_circle_outline_rounded,
+                          color: Colors.white,
+                          size: 20,
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 10),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _isOnline ? 'You are Online' : 'You are Offline',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: _isOnline ? AppColors.success : AppColors.textPrimary,
-                                ),
-                              ),
-                              Text(
-                                _isOnline
-                                    ? 'Ready to receive delivery orders'
-                                    : 'Go online to receive orders',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                            ],
+                          child: Text(
+                            _bannerMessage,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 16),
+                  ),
 
-                    if (_isUpdatingStatus)
-                      const Center(child: CircularProgressIndicator())
-                    else
-                      SlideToActionButton(
-                        label: _isOnline ? 'Slide to Go Offline' : 'Slide to Go Online',
-                        color: _isOnline ? AppColors.danger : AppColors.success,
-                        onConfirmed: _toggleOnlineStatus,
-                      ),
-                  ],
+                // -- GPS indicator --------------------------------------------
+                if (_gpsOrderId != null)
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _T.brand.withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: _T.brand.withOpacity(0.25)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.gps_fixed_rounded,
+                          size: 16,
+                          color: _T.brand,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Sharing live GPS for order #$_gpsOrderId',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: _T.brand,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                // ── LIVE TEMPERATURE & HUMIDITY GRAPH ──
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: _buildLiveSensorsGraph(),
                 ),
-              ),
 
-              deliveries.isEmpty
-                  ? Container(
-                constraints: BoxConstraints(minHeight: MediaQuery.of(context).size.height * 0.5),
-                child: _buildEmpty(),
-              )
-                  : ListView.builder(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: deliveries.length,
-                itemBuilder: (context, i) => _buildDeliveryCard(deliveries[i]),
-              ),
-            ],
+                // -- Deliveries list ------------------------------------------
+                if (deliveries.isEmpty)
+                  Container(
+                    constraints: BoxConstraints(
+                      minHeight: MediaQuery.of(context).size.height * 0.3,
+                    ),
+                    child: _buildEmpty(),
+                  )
+                else
+                  ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: deliveries.length,
+                    itemBuilder: (context, i) =>
+                        _buildDeliveryCard(deliveries[i]),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
 
+      // -- Dock nav ---------------------------------------------------------
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -985,7 +1115,11 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
               color: Colors.white,
               borderRadius: BorderRadius.circular(30),
               boxShadow: [
-                BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 24, offset: const Offset(0, 8)),
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.08),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
+                ),
               ],
             ),
             child: Row(
@@ -996,7 +1130,10 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
                   label: 'History',
                   onTap: () => Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => DeliveryHistoryScreen(driverId: widget.driverId)),
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          DeliveryHistoryScreen(driverId: widget.driverId),
+                    ),
                   ),
                 ),
                 _buildDockIcon(
@@ -1013,7 +1150,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
                   ),
                 ),
                 _buildDockIcon(
-                  icon: Icons.person_outline_rounded,
+                  icon: Icons.person_rounded,
                   label: 'Profile',
                   onTap: () => Navigator.push(
                     context,
@@ -1034,23 +1171,345 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     );
   }
 
+  // ── LIVE SENSORS GRAPH BUILDER (TEMP & HUM) ──
+  Widget _buildLiveSensorsGraph() {
+    final bool hasData = _tempHistory.isNotEmpty;
+    final bool isCritical = currentAlertLevel == 'critical';
+    final bool isWarning = currentAlertLevel == 'warning';
+    final bool hasAlert = isCritical || isWarning;
+    final Color alertColor = isCritical ? _T.error : _T.warning;
+    final List<double> displayTemp = hasData ? _tempHistory : [0.0, 0.0];
+    final List<double> displayHum = _humHistory.isNotEmpty
+        ? _humHistory
+        : [0.0, 0.0];
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _T.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: hasAlert ? alertColor : _T.border,
+          width: hasAlert ? 1.5 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header Row
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.show_chart_rounded,
+                    size: 18,
+                    color: hasAlert
+                        ? alertColor
+                        : (hasData ? _T.brand : _T.muted),
+                  ),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'Live Sensors',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: _T.text,
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                isCritical
+                    ? 'CRITICAL'
+                    : isWarning
+                    ? 'WARNING'
+                    : hasData
+                    ? 'Connected'
+                    : 'Waiting...',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: isCritical
+                      ? _T.error
+                      : isWarning
+                      ? _T.warning
+                      : hasData
+                      ? _T.success
+                      : _T.muted,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // ── Temperature Chart ──
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Temperature',
+                style: TextStyle(fontSize: 12, color: _T.muted),
+              ),
+              Text(
+                hasData && currentTemp != null
+                    ? '${currentTemp!.toStringAsFixed(1)} °C'
+                    : '-- °C',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w900,
+                  color: hasAlert
+                      ? alertColor
+                      : (hasData ? _T.brand : _T.muted),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 70,
+            child: Stack(
+              children: [
+                LineChart(
+                  LineChartData(
+                    minY: 0,
+                    maxY: 20,
+                    gridData: FlGridData(
+                      show: true,
+                      drawVerticalLine: false,
+                      horizontalInterval: 5,
+                      getDrawingHorizontalLine: (value) => FlLine(
+                        color: _T.border.withOpacity(0.5),
+                        strokeWidth: 1,
+                        dashArray: [4, 4],
+                      ),
+                    ),
+                    titlesData: const FlTitlesData(show: false),
+                    borderData: FlBorderData(show: false),
+                    lineTouchData: const LineTouchData(enabled: false),
+                    lineBarsData: [
+                      LineChartBarData(
+                        spots: List.generate(
+                          displayTemp.length,
+                          (i) => FlSpot(i.toDouble(), displayTemp[i]),
+                        ),
+                        isCurved: true,
+                        color: hasData
+                            ? (hasAlert ? alertColor : _T.brand)
+                            : _T.border.withOpacity(0.8),
+                        barWidth: 3,
+                        isStrokeCapRound: true,
+                        dotData: const FlDotData(show: false),
+                        belowBarData: BarAreaData(
+                          show: true,
+                          gradient: LinearGradient(
+                            colors: [
+                              (hasData
+                                      ? (hasAlert ? alertColor : _T.brand)
+                                      : _T.border)
+                                  .withOpacity(0.3),
+                              (hasData
+                                      ? (hasAlert ? alertColor : _T.brand)
+                                      : _T.border)
+                                  .withOpacity(0.0),
+                            ],
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!hasData)
+                  Positioned.fill(
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.85),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          'Waiting for sensor...',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: _T.muted,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 16),
+          const Divider(height: 1, color: _T.border),
+          const SizedBox(height: 16),
+
+          // ── Humidity Chart ──
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Humidity',
+                style: TextStyle(fontSize: 12, color: _T.muted),
+              ),
+              Text(
+                hasData && currentHum != null
+                    ? '${currentHum!.toStringAsFixed(1)} %'
+                    : '-- %',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w900,
+                  color: hasData
+                      ? const Color(0xFF00A86B)
+                      : _T.muted, // Jade Green
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 70,
+            child: Stack(
+              children: [
+                LineChart(
+                  LineChartData(
+                    minY: 0,
+                    maxY: 100,
+                    gridData: FlGridData(
+                      show: true,
+                      drawVerticalLine: false,
+                      horizontalInterval: 25,
+                      getDrawingHorizontalLine: (value) => FlLine(
+                        color: _T.border.withOpacity(0.5),
+                        strokeWidth: 1,
+                        dashArray: [4, 4],
+                      ),
+                    ),
+                    titlesData: const FlTitlesData(show: false),
+                    borderData: FlBorderData(show: false),
+                    lineTouchData: const LineTouchData(enabled: false),
+                    lineBarsData: [
+                      LineChartBarData(
+                        spots: List.generate(
+                          displayHum.length,
+                          (i) => FlSpot(i.toDouble(), displayHum[i]),
+                        ),
+                        isCurved: true,
+                        color: hasData
+                            ? const Color(0xFF00A86B)
+                            : _T.border.withOpacity(0.8),
+                        barWidth: 3,
+                        isStrokeCapRound: true,
+                        dotData: const FlDotData(show: false),
+                        belowBarData: BarAreaData(
+                          show: true,
+                          gradient: LinearGradient(
+                            colors: [
+                              (hasData ? const Color(0xFF00A86B) : _T.border)
+                                  .withOpacity(0.3),
+                              (hasData ? const Color(0xFF00A86B) : _T.border)
+                                  .withOpacity(0.0),
+                            ],
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!hasData)
+                  Positioned.fill(
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.85),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          'Waiting for sensor...',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: _T.muted,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildDockIcon({
     required IconData icon,
     required String label,
     required VoidCallback onTap,
+    int badgeCount = 0,
   }) {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: SizedBox(
         width: 80,
+        height: 56,
         child: Column(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.max,
           children: [
-            Icon(icon, color: const Color(0xFFB0B3B8), size: 24),
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                const Icon(Icons.circle, color: Colors.transparent, size: 0),
+                Icon(icon, color: const Color(0xFFB0B3B8), size: 24),
+                if (badgeCount > 0)
+                  Positioned(
+                    right: -6,
+                    top: -4,
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: const BoxDecoration(
+                        color: _T.brand,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Text(
+                        '$badgeCount',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
             const SizedBox(height: 4),
             Text(
               label,
-              style: const TextStyle(color: Color(0xFFB0B3B8), fontSize: 11, fontWeight: FontWeight.w500),
+              style: const TextStyle(
+                color: Color(0xFFB0B3B8),
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ],
         ),
@@ -1072,8 +1531,9 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     String? nextStatus;
     String? nextLabel;
     if (status == 'assigned') {
+      // Accepting the assigned order is what puts the driver on delivery.
       nextStatus = 'picked_up';
-      nextLabel = 'Mark picked up';
+      nextLabel = 'Accept order';
     } else if (status == 'picked_up') {
       nextStatus = 'in_transit';
       nextLabel = 'Start transit';
@@ -1083,230 +1543,276 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     }
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: _T.border),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Order #$orderId',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header row
+          Row(
+            children: [
+              Container(
+                height: 36,
+                width: 36,
+                decoration: BoxDecoration(
+                  color: color.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Icon(Icons.receipt_long_rounded, size: 18, color: color),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Order #$orderId',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: _T.text,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+              ),
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => DriverMapScreen(
+                          orderId: orderIdInt ?? 0,
+                          orderStatus: status,
+                          retailerName: cardMap['retailer_name']?.toString(),
+                          retailerAddress: cardMap['retailer_address']
+                              ?.toString(),
+                        ),
+                      ),
+                    );
+                  },
+                  child: Container(
+                    margin: const EdgeInsets.only(right: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _T.brand.withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.map_outlined, size: 13, color: _T.brand),
+                        SizedBox(width: 4),
+                        Text(
+                          'Map',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: _T.brand,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(20),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => DriverMapScreen(
-                            orderId: orderIdInt ?? 0,
-                            orderStatus: status,
-                            retailerName: cardMap['retailer_name']?.toString(),
-                            retailerAddress: cardMap['retailer_address']?.toString(),
-                          ),
-                        ),
-                      );
-                    },
-                    child: Container(
-                      margin: const EdgeInsets.only(right: 8),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: AppColors.burgundy.withOpacity(0.08),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
+              ),
+              // Status pill
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: color.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  _label(status),
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          _infoRow(
+            Icons.storefront_rounded,
+            (cardMap['retailer_name'] ?? '-').toString(),
+          ),
+          const SizedBox(height: 8),
+          _infoRow(
+            Icons.location_on_outlined,
+            (cardMap['retailer_address'] ?? '-').toString(),
+          ),
+          const SizedBox(height: 8),
+          _infoRow(
+            Icons.phone_outlined,
+            (cardMap['retailer_phone'] ?? '-').toString(),
+          ),
+
+          if (items.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: _T.bg,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: _T.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'ORDER ITEMS',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: _T.muted,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ...items.map((it) {
+                    if (it is! Map) return const SizedBox.shrink();
+                    final productName =
+                        it['product_name']?.toString() ??
+                        it['name']?.toString() ??
+                        'Unknown Product';
+                    final qty = it['quantity']?.toString() ?? '1';
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
                         children: [
-                          Icon(Icons.map_outlined, size: 13, color: AppColors.burgundy),
-                          SizedBox(width: 4),
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: const BoxDecoration(
+                              color: _T.brand,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              productName,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: _T.text,
+                              ),
+                            ),
+                          ),
                           Text(
-                            'Map',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.burgundy,
+                            'x$qty',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: _T.muted,
                             ),
                           ),
                         ],
                       ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ],
+
+          if (nextStatus != null) ...[
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                if (status == 'assigned') ...[
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: isUpdating
+                          ? null
+                          : () => _rejectOrder(_parseIntOrZero(deliveryId)),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: _T.error,
+                        side: const BorderSide(color: _T.error),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: const Text(
+                        'Reject',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: color.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    _label(status),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.4,
-                      color: color,
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  flex: 2,
+                  child: ElevatedButton(
+                    onPressed: isUpdating
+                        ? null
+                        : () {
+                            if (nextStatus == 'delivered') {
+                              _markDelivered(
+                                _parseIntOrZero(deliveryId),
+                                orderIdInt,
+                              );
+                            } else {
+                              updateStatus(
+                                deliveryId,
+                                nextStatus!,
+                                orderId: orderIdInt,
+                              );
+                            }
+                          },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: isUpdating ? _T.muted : _T.brand,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
+                    child: isUpdating
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                Colors.white,
+                              ),
+                            ),
+                          )
+                        : Text(
+                            nextLabel!,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                            ),
+                          ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
-            _infoRow(Icons.storefront_rounded, (cardMap['retailer_name'] ?? '-').toString()),
-            const SizedBox(height: 8),
-            _infoRow(Icons.location_on_outlined, (cardMap['retailer_address'] ?? '-').toString()),
-            const SizedBox(height: 8),
-            _infoRow(Icons.phone_outlined, (cardMap['retailer_phone'] ?? '-').toString()),
-
-            if (items.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.canvas,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Order Items',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textSecondary,
-                        letterSpacing: 0.4,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    ...items.map((it) {
-                      if (it is! Map) return const SizedBox.shrink();
-                      final productName = it['product_name']?.toString() ?? it['name']?.toString() ?? 'Unknown Product';
-                      final qty = it['quantity']?.toString() ?? '1';
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 6,
-                              height: 6,
-                              decoration: const BoxDecoration(
-                                color: AppColors.burgundy,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                productName,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              'x$qty',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }),
-                  ],
-                ),
-              ),
-            ],
-
-            if (nextStatus != null) ...[
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  if (status == 'assigned') ...[
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: isUpdating ? null : () => _rejectOrder(_parseIntOrZero(deliveryId)),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.red,
-                          side: const BorderSide(color: Colors.red),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                        child: const Text('Reject', style: TextStyle(fontWeight: FontWeight.bold)),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                  ],
-                  Expanded(
-                    flex: 2,
-                    child: ElevatedButton(
-                      onPressed: isUpdating
-                          ? null
-                          : () {
-                        if (nextStatus == 'delivered') {
-                          _markDelivered(_parseIntOrZero(deliveryId), orderIdInt);
-                        } else {
-                          updateStatus(
-                            deliveryId,
-                            nextStatus!,
-                            orderId: orderIdInt,
-                          );
-                        }
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: isUpdating
-                            ? AppColors.textSecondary
-                            : AppColors.burgundy,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      child: isUpdating
-                          ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.5,
-                          valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                        ),
-                      )
-                          : Text(
-                        nextLabel!,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
           ],
-        ),
+        ],
       ),
     );
   }
@@ -1315,16 +1821,12 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 16, color: AppColors.textSecondary),
+        Icon(icon, size: 15, color: _T.muted),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
             text,
-            style: const TextStyle(
-              fontSize: 13,
-              color: AppColors.textPrimary,
-              height: 1.4,
-            ),
+            style: const TextStyle(fontSize: 13, color: _T.text, height: 1.4),
           ),
         ),
       ],
@@ -1337,77 +1839,43 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 80,
-            height: 80,
+            width: 72,
+            height: 72,
             decoration: BoxDecoration(
-              color: AppColors.burgundy.withOpacity(0.08),
+              color: _T.brand.withOpacity(0.06),
               shape: BoxShape.circle,
             ),
             alignment: Alignment.center,
-            child: const Icon(Icons.inbox_rounded, size: 40, color: AppColors.burgundy),
+            child: Icon(
+              Icons.inbox_rounded,
+              size: 32,
+              color: _T.brand.withOpacity(0.7),
+            ),
           ),
           const SizedBox(height: 16),
           const Text(
-            'No deliveries assigned',
+            'No pending orders right now',
             style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: _T.text,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           const Text(
-            'Pull down to refresh',
-            style: TextStyle(
-              fontSize: 13,
-              color: AppColors.textSecondary,
-            ),
+            'New assignments will appear here automatically. Pull down to refresh.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: _T.muted),
           ),
         ],
       ),
     );
   }
-
-  Future<void> _toggleOnlineStatus() async {
-    if (_isUpdatingStatus) return;
-
-    final goingOnline = !_isOnline;
-    final newStatus = goingOnline ? 'available' : 'offline';
-
-    setState(() => _isUpdatingStatus = true);
-
-    final res = await ApiService.updateDriverStatus(widget.driverId, newStatus);
-
-    if (!mounted) return;
-
-    if (res['success'] == true) {
-      setState(() {
-        _isOnline = goingOnline;
-        _isUpdatingStatus = false;
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_isOnline ? 'You are now ONLINE' : 'You are now OFFLINE'),
-          backgroundColor: _isOnline ? AppColors.success : AppColors.textSecondary,
-        ),
-      );
-
-      if (_isOnline) loadDeliveries();
-    } else {
-      setState(() => _isUpdatingStatus = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(res['message']?.toString() ?? 'Failed to update status'),
-          backgroundColor: AppColors.danger,
-        ),
-      );
-    }
-  }
 }
 
-/// Bottom sheet that forces the driver to attach a photo before the delivery
-/// can be marked as delivered.
+// ---------------------------------------------------------------------------
+// Proof-of-delivery sheet
+// ---------------------------------------------------------------------------
 class ProofOfDeliverySheet extends StatefulWidget {
   final int deliveryId;
 
@@ -1438,7 +1906,10 @@ class _ProofOfDeliverySheetState extends State<ProofOfDeliverySheet> {
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = 'Could not open ${source == ImageSource.camera ? 'camera' : 'gallery'}: $e');
+      setState(
+        () => _error =
+            'Could not open ${source == ImageSource.camera ? 'camera' : 'gallery'}: $e',
+      );
     }
   }
 
@@ -1449,7 +1920,10 @@ class _ProofOfDeliverySheetState extends State<ProofOfDeliverySheet> {
       _error = null;
     });
 
-    final res = await ApiService.uploadDeliveryProof(widget.deliveryId, _photo!.path);
+    final res = await ApiService.uploadDeliveryProof(
+      widget.deliveryId,
+      _photo!.path,
+    );
 
     if (!mounted) return;
 
@@ -1469,92 +1943,136 @@ class _ProofOfDeliverySheetState extends State<ProofOfDeliverySheet> {
     final hasPhoto = _photo != null;
 
     return Container(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       decoration: const BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        color: _T.surface,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+      ),
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Center(
                 child: Container(
-                  width: 40,
-                  height: 4,
+                  height: 5,
+                  width: 48,
                   decoration: BoxDecoration(
-                    color: AppColors.border,
-                    borderRadius: BorderRadius.circular(2),
+                    color: _T.border,
+                    borderRadius: BorderRadius.circular(4),
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
-              const Text(
-                'Proof of Delivery',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'A photo of the handover is required before this order can be completed.',
-                style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Container(
+                    height: 44,
+                    width: 44,
+                    decoration: BoxDecoration(
+                      color: _T.brand.withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.verified_rounded,
+                      color: _T.brand,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Proof of Delivery',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: _T.text,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                        Text(
+                          'Attach a photo to complete this order',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: _T.muted,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 16),
               Container(
                 height: 220,
                 decoration: BoxDecoration(
-                  color: AppColors.canvas,
+                  color: _T.bg,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.border),
+                  border: Border.all(color: _T.border),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: hasPhoto
                     ? Image.file(File(_photo!.path), fit: BoxFit.cover)
                     : Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: const [
-                    Icon(Icons.add_a_photo_outlined, size: 44, color: AppColors.textSecondary),
-                    SizedBox(height: 10),
-                    Text(
-                      'No photo yet',
-                      style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
-                    ),
-                  ],
-                ),
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: const [
+                          Icon(
+                            Icons.add_a_photo_outlined,
+                            size: 44,
+                            color: _T.muted,
+                          ),
+                          SizedBox(height: 10),
+                          Text(
+                            'No photo yet',
+                            style: TextStyle(fontSize: 13, color: _T.muted),
+                          ),
+                        ],
+                      ),
               ),
               const SizedBox(height: 12),
               Row(
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: _uploading ? null : () => _pick(ImageSource.camera),
+                      onPressed: _uploading
+                          ? null
+                          : () => _pick(ImageSource.camera),
                       icon: const Icon(Icons.photo_camera_outlined, size: 18),
                       label: Text(hasPhoto ? 'Retake' : 'Take photo'),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.burgundy,
-                        side: const BorderSide(color: AppColors.burgundy),
+                        foregroundColor: _T.brand,
+                        side: const BorderSide(color: _T.brand),
                         padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: _uploading ? null : () => _pick(ImageSource.gallery),
+                      onPressed: _uploading
+                          ? null
+                          : () => _pick(ImageSource.gallery),
                       icon: const Icon(Icons.photo_library_outlined, size: 18),
                       label: const Text('Gallery'),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.textPrimary,
-                        side: const BorderSide(color: AppColors.border),
+                        foregroundColor: _T.text,
+                        side: const BorderSide(color: _T.border),
                         padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                     ),
                   ),
@@ -1562,31 +2080,43 @@ class _ProofOfDeliverySheetState extends State<ProofOfDeliverySheet> {
               ),
               if (_error != null) ...[
                 const SizedBox(height: 12),
-                Text(_error!, style: const TextStyle(fontSize: 13, color: AppColors.danger)),
+                Text(
+                  _error!,
+                  style: const TextStyle(fontSize: 13, color: _T.error),
+                ),
               ],
               const SizedBox(height: 16),
               SizedBox(
-                height: 50,
+                height: 52,
                 child: ElevatedButton(
                   onPressed: (!hasPhoto || _uploading) ? null : _submit,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.burgundy,
-                    disabledBackgroundColor: AppColors.border,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    backgroundColor: _T.brand,
+                    disabledBackgroundColor: _T.border,
+                    disabledForegroundColor: _T.muted,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
                   ),
                   child: _uploading
                       ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.5,
-                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                    ),
-                  )
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              Colors.white,
+                            ),
+                          ),
+                        )
                       : const Text(
-                    'Submit & complete delivery',
-                    style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
-                  ),
+                          'Submit & complete delivery',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                          ),
+                        ),
                 ),
               ),
             ],

@@ -3,16 +3,18 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'api.dart';
 
 /// GPS-specific retry queue used *inside* the foreground service isolate.
 /// Persisted via shared_preferences so it survives isolate restarts and app kills.
 class GpsQueue {
   static const String _prefKey = 'fg_gps_queue';
   static const String _endpoint =
-      'http://10.0.2.2/php-web/public/api/save_driver_location.php';
+      '$API/save_driver_location.php';
   static const int _maxAttempts = 10;
 
   final List<Map<String, dynamic>> _items = [];
+  String? authToken;
   bool _flushing = false;
   int _consecutiveFailures = 0;
   Timer? _backoffTimer;
@@ -104,7 +106,10 @@ class GpsQueue {
       final res = await http
           .post(
         Uri.parse(_endpoint),
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          'Content-Type': 'application/json',
+          if (authToken != null) 'Authorization': 'Bearer $authToken',
+        },
         body: jsonEncode({
           'order_id': item['order_id'],
           'lat': item['lat'],

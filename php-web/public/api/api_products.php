@@ -1,7 +1,9 @@
 <?php
-header('Content-Type: application/json');
-header('Access-Control-Allow-Origin: *'); 
-require_once __DIR__ . '/../../config/db.php'; 
+// public/api/api_products.php — product catalogue for authenticated retailers.
+require_once __DIR__ . '/_bootstrap.php';
+
+api_require_method(['GET']);
+ApiAuth::require($conn, 'retailer');
 
 // ==========================================
 // 1. CHECK IF APP IS ASKING FOR STORE STATUS
@@ -9,6 +11,15 @@ require_once __DIR__ . '/../../config/db.php';
 if (isset($_GET['action']) && $_GET['action'] === 'store_status') {
     $storeRes = $conn->query("SELECT manual_override, open_time, close_time FROM store_settings LIMIT 1");
     $store = $storeRes ? $storeRes->fetch_assoc() : null;
+    if (!$store) {
+        $conn->query("INSERT INTO store_settings (id, open_time, close_time, manual_override) VALUES (1, '08:00:00', '17:00:00', NULL)");
+        $storeRes = $conn->query("SELECT manual_override, open_time, close_time FROM store_settings LIMIT 1");
+        $store = $storeRes ? $storeRes->fetch_assoc() : null;
+    }
+    if ($store) {
+        $store['open_time']  = $store['open_time']  ?? '08:00:00';
+        $store['close_time'] = $store['close_time'] ?? '17:00:00';
+    }
     
     $current_time = date('H:i:s');
     $is_open = false;
@@ -41,7 +52,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'store_status') {
 // ==========================================
 // 2. OTHERWISE, SEND THE PRODUCTS LIST
 // ==========================================
-$sql = "SELECT * FROM product WHERE status != 'expired' AND (expiry_date IS NULL OR expiry_date >= CURDATE())";
+$sql = "SELECT * FROM product WHERE status <> 'deleted'";
 $result = $conn->query($sql);
 
 $products = array();
@@ -51,6 +62,14 @@ if ($result->num_rows > 0) {
         $row['product_id'] = (int)$row['product_id'];
         $row['unit_price'] = (float)$row['unit_price'];
         $row['stock_quantity'] = (int)$row['stock_quantity'];
+
+        // Absolute URL so the Flutter retailer app can render the admin-uploaded photo.
+        $row['image_url'] = null;
+        if (!empty($row['image'])) {
+            $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+            $host   = $_SERVER['HTTP_HOST'] ?? 'localhost';
+            $row['image_url'] = $scheme . '://' . $host . $row['image'];
+        }
         
         $products[] = $row;
     }

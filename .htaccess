@@ -1,0 +1,19 @@
+# Root document-root hardening (Apache).
+# Only the PHP app's public/ directory should be web-accessible.
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block source, configuration, database dumps, archives and VCS metadata.
+    RewriteRule (^|/)\.(?!well-known) - [F,L]
+    RewriteRule ^(database|mobile-apps|esp32|screenshots)(/|$) - [F,L]
+    RewriteRule ^php-web/(app|config|core|lib|storage)(/|$) - [F,L]
+
+    RewriteRule \.(env|ini|log|sql|sqlite|zip|tar|gz|bak|old|orig|swp|pem|key)$ - [F,L]
+    RewriteRule (^|/)(composer\.(json|lock)|package(-lock)?\.json|pubspec\.lock|README\.md|DOCUMENTATION\.md)$ - [F,L]
+</IfModule>
+
+<FilesMatch "^(\.env.*|\.git.*|php-web\.zip|.*\.(bak|old|orig|sql|log|zip))$">
+    Require all denied
+</FilesMatch>

@@ -4,15 +4,13 @@ class DashboardController extends Controller
 {
     public function index()
     {
-        if (!isset($_SESSION['admin_id'])) {
-            $this->redirect('/php-web/public/login');
-        }
+        $this->requireAuth();
 
         require_once __DIR__ . '/../Models/Dashboard.php';
         $model = new Dashboard($this->conn);
 
         // --- Filtering ---
-        $filter_type = $_GET['filter'] ?? 'weekly';
+        $filter_type = ($_GET['filter'] ?? 'weekly') === 'monthly' ? 'monthly' : 'weekly';
         $weekOffset  = min(0, (int)($_GET['week'] ?? 0));
         $monthOffset = min(0, (int)($_GET['month'] ?? 0));
 
@@ -39,7 +37,7 @@ class DashboardController extends Controller
         }
 
         // --- Sorting ---
-        $sort = $_GET['sort'] ?? 'date_desc';
+        $sort = (string)($_GET['sort'] ?? 'date_desc');
         $orderBy = "o.order_date DESC";
         $sortMap = [
             'status_asc'    => "o.order_status ASC",
@@ -49,7 +47,11 @@ class DashboardController extends Controller
             'driver_asc'    => "dr.name ASC",
             'driver_desc'   => "dr.name DESC",
         ];
-        if (isset($sortMap[$sort])) $orderBy = $sortMap[$sort];
+        if (isset($sortMap[$sort])) {
+            $orderBy = $sortMap[$sort];
+        } else {
+            $sort = 'date_desc';
+        }
 
         // --- Data ---
         $stats = $model->getStats($dateFilter);

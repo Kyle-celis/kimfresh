@@ -9,7 +9,9 @@ $isIOS     = (stripos($ua, 'iPhone') !== false
            || stripos($ua, 'iPod')   !== false);
 
 $androidUrl = $base . '/downloads/kimfresh-app.apk';
-$qrTarget   = 'http://localhost/php-web/public/download';
+$scheme   = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') ? 'https' : 'http';
+$host     = $_SERVER['HTTP_HOST'] ?? 'localhost';
+$qrTarget = $scheme . '://' . $host . $base . '/download';
 ?>
 <!DOCTYPE html>
 <html lang="en">

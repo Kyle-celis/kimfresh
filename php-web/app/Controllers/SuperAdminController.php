@@ -57,14 +57,20 @@ class SuperAdminController extends Controller
 
     private function handleCreate()
     {
-        $first_name  = trim($_POST['first_name'] ?? '');
-        $last_name   = trim($_POST['last_name'] ?? '');
-        $new_email   = trim($_POST['new_email'] ?? '');
-        $new_password = $_POST['new_password'] ?? '';
+        require_once __DIR__ . '/../../core/Input.php';
+        $first_name  = kimfresh_text($_POST['first_name'] ?? '', 75);
+        $last_name   = kimfresh_text($_POST['last_name'] ?? '', 75);
+        $new_email   = kimfresh_email($_POST['new_email'] ?? '');
+        $new_password = is_string($_POST['new_password'] ?? null) ? $_POST['new_password'] : '';
         $full_name   = trim($first_name . ' ' . $last_name);
 
         if ($first_name === '' || $last_name === '' || $new_email === '' || $new_password === '') {
-            $_SESSION['superadmin_error'] = "All fields are required.";
+            $_SESSION['superadmin_error'] = 'All fields are required.';
+            $this->redirect('/php-web/public/superadmin');
+        }
+
+        if (!kimfresh_valid_password($new_password)) {
+            $_SESSION['superadmin_error'] = 'Password must be 8-72 characters and include a letter and a number.';
             $this->redirect('/php-web/public/superadmin');
         }
 
@@ -83,8 +89,13 @@ class SuperAdminController extends Controller
 
     private function handleToggleStatus()
     {
-        $target_admin = (int)$_POST['target_admin'];
-        $new_status   = $_POST['new_status'];
+        $target_admin = (int)($_POST['target_admin'] ?? 0);
+        $new_status = (string)($_POST['new_status'] ?? '');
+
+        if ($target_admin <= 0 || !in_array($new_status, ['active', 'inactive'], true)) {
+            $_SESSION['superadmin_error'] = 'Invalid account status change.';
+            $this->redirect('/php-web/public/superadmin');
+        }
 
         if ($target_admin === (int)$_SESSION['admin_id']) {
             $_SESSION['superadmin_error'] = "You cannot deactivate your own account!";
@@ -101,11 +112,17 @@ class SuperAdminController extends Controller
 
     private function handleSave()
     {
-        $target_admin = (int)$_POST['admin_id'];
-        $new_name     = trim($_POST['name'] ?? '');
-        $new_email    = trim($_POST['email'] ?? '');
+        require_once __DIR__ . '/../../core/Input.php';
+        $target_admin = (int)($_POST['admin_id'] ?? 0);
+        $new_name = kimfresh_text($_POST['name'] ?? '', 150);
+        $new_email = kimfresh_email($_POST['email'] ?? '');
 
-        if (!filter_var($new_email, FILTER_VALIDATE_EMAIL)) {
+        if ($target_admin <= 0 || $new_name === '') {
+            $_SESSION['superadmin_error'] = 'Please enter a valid name.';
+            $this->redirect('/php-web/public/superadmin');
+        }
+
+        if ($new_email === '') {
             $_SESSION['superadmin_error'] = "Please enter a valid email address.";
             $this->redirect('/php-web/public/superadmin');
         }

@@ -14,6 +14,8 @@ mobile-apps/**/.flutter-plugins
 
 # Env
 .env
+.env.*
+!.env.example
 
 # OS
 .DS_Store
@@ -34,6 +36,7 @@ php-web/.env.local_backup
 php-web/db.php.local_backup
 php-web/mailer.php
 php-web/local_otps.txt
+php-web/config/mail.local.php
 
 # ============================================================
 # Patch backups and runtime files (added Session 1)
@@ -41,14 +44,31 @@ php-web/local_otps.txt
 *.bak
 *.bak2
 *.bak3
+*.bak4
 *.p2bak
 *.p2fixbak
+*.p3bak
 *.p5bak
 *.isobak
 *.testbak
 *.session_bak
+*.cachebak
+*.driverbak
+*.orderbak
+*.pdfbak
+*.pdfbak2
+*.javascriptbak
+*.jsfixbak
+*.offlinebak
+*.headerbak
 *.old
 *.orig
+
+# Sensitive deployment/runtime files
+php-web.zip
+php-web/storage/archive/
+php-web/storage/uploads/
+php-web/storage/logs/*
 
 # PHP runtime
 php-web/storage/logs/*
@@ -71,3 +91,5 @@ desktop.ini
 *.sublime-project
 *.sublime-workspace
 php-web/public/uploads/ 
+
+php-web/config/mail.local.php

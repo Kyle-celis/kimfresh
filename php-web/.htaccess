@@ -1,0 +1,13 @@
+# The web root is php-web/public. Never serve application internals.
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(app|config|core|lib|storage)(/|$) - [F,L]
+    RewriteRule (^|/)\.(?!well-known) - [F,L]
+    RewriteRule \.(env|ini|log|sql|bak|old|orig|zip|pem|key)$ - [F,L]
+</IfModule>
+
+<FilesMatch "^(\.env.*|.*\.(bak|old|orig|sql|log|zip))$">
+    Require all denied
+</FilesMatch>

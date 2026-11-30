@@ -13,6 +13,15 @@ if (!isset($data['retailer_id']) || !isset($data['items'])) {
 // --- 1. CHECK IF STORE IS CLOSED ---
 $storeRes = $conn->query("SELECT manual_override, open_time, close_time FROM store_settings LIMIT 1");
 $store = $storeRes ? $storeRes->fetch_assoc() : null;
+if (!$store) {
+    $conn->query("INSERT INTO store_settings (id, open_time, close_time, manual_override) VALUES (1, '08:00:00', '17:00:00', NULL)");
+    $storeRes = $conn->query("SELECT manual_override, open_time, close_time FROM store_settings LIMIT 1");
+    $store = $storeRes ? $storeRes->fetch_assoc() : null;
+}
+if ($store) {
+    $store['open_time']  = $store['open_time']  ?? '08:00:00';
+    $store['close_time'] = $store['close_time'] ?? '17:00:00';
+}
 
 $current_time = date('H:i:s');
 $is_open = false; // Default to CLOSED for safety
@@ -51,22 +60,18 @@ if ($lat === null || $lng === null) {
     }
 }
 
-// --- 2. CHECK IF ALL ITEMS ARE VALID (Not Expired) ---
+// --- 2. CHECK IF ALL ITEMS ARE VALID ---
 foreach ($items as $item) {
     $product_id = (int)$item['product_id'];
     $qty = (int)$item['quantity'];
 
-    $check = $conn->prepare("SELECT status, expiry_date, stock_quantity FROM product WHERE product_id = ?");
+    $check = $conn->prepare("SELECT status, stock_quantity FROM product WHERE product_id = ? AND status <> 'deleted'");
     $check->bind_param("i", $product_id);
     $check->execute();
     $prod = $check->get_result()->fetch_assoc();
 
     if (!$prod) {
         echo json_encode(["success" => false, "message" => "Product not found."]);
-        exit;
-    }
-    if ($prod['status'] === 'expired' || ($prod['expiry_date'] !== null && strtotime($prod['expiry_date']) < strtotime(date('Y-m-d')))) {
-        echo json_encode(["success" => false, "message" => "One of the items in your cart is expired. Please refresh the page."]);
         exit;
     }
     if ($prod['stock_quantity'] < $qty) {

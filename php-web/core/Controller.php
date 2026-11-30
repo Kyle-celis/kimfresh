@@ -17,8 +17,9 @@ class Controller
         extract($data, EXTR_SKIP);
         $file = __DIR__ . '/../app/Views/' . $path . '.php';
         if (!file_exists($file)) {
+            error_log('[KimFresh] Missing view: ' . $file);
             http_response_code(500);
-            die("View not found: {$file}");
+            die('Service temporarily unavailable.');
         }
         require $file;
     }
@@ -30,12 +31,11 @@ class Controller
         exit();
     }
 
-    // Guard: require admin login
+    // Guard: require a valid, active admin session.
     protected function requireAuth()
     {
-        if (!isset($_SESSION['admin_id'])) {
-            $this->redirect('/php-web/public/login');
-        }
+        require_once __DIR__ . '/Auth.php';
+        kimfresh_require_admin($this->conn);
     }
 
     // Guard: verify CSRF on every state-changing request

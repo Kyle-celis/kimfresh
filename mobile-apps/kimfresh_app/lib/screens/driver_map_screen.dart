@@ -1,9 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import '../services/api.dart';
 import '../services/foreground_service.dart';
@@ -29,16 +27,13 @@ class DriverMapScreen extends StatefulWidget {
 
 class _DriverMapScreenState extends State<DriverMapScreen> {
   final MapController _mapController = MapController();
-  final Distance _distance = const Distance();
   final DraggableScrollableController _sheetController =
   DraggableScrollableController();
 
-  // YOUR NEW API KEY
-  final String _orsApiKey =
-      'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjgzMTc3NzM5ZGYxYTQ2NzdhZTI1NTBlNmJkNmQ1ODJmIiwiaCI6Im11cm11cjY0In0=';
-
   LatLng? _driverLocation;
   LatLng? _retailerLocation;
+  String? _retailerName;
+  String? _retailerAddress;
   List<LatLng> _routePoints = [];
 
   bool _isLoading = true;
@@ -51,6 +46,8 @@ class _DriverMapScreenState extends State<DriverMapScreen> {
   @override
   void initState() {
     super.initState();
+    _retailerName = widget.retailerName;
+    _retailerAddress = widget.retailerAddress;
     ForegroundService.pauseTracking();
     _startTracking();
   }
@@ -114,6 +111,10 @@ class _DriverMapScreenState extends State<DriverMapScreen> {
     if (loc != null) {
       final rLat = loc['retailer_lat'] as double?;
       final rLng = loc['retailer_lng'] as double?;
+      final name = loc['retailer_name']?.toString();
+      final address = loc['retailer_address']?.toString();
+      if (name != null && name.isNotEmpty) _retailerName = name;
+      if (address != null && address.isNotEmpty) _retailerAddress = address;
       if (rLat != null && rLng != null) {
         setState(() {
           _retailerLocation = LatLng(rLat, rLng);
@@ -126,43 +127,33 @@ class _DriverMapScreenState extends State<DriverMapScreen> {
     }
   }
 
-  // ── EXACT SAME LOGIC AS THE RETAILER APP ──
   Future<void> _fetchRoadRoute(LatLng driver, LatLng store) async {
     try {
-      final url = 'https://api.heigit.org/openrouteservice/v2/directions/driving-car'
-          '?api_key=$_orsApiKey'
-          '&start=${driver.longitude},${driver.latitude}'
-          '&end=${store.longitude},${store.latitude}';
+      final route = await ApiService.getRoadRoute(
+        driver.latitude,
+        driver.longitude,
+        store.latitude,
+        store.longitude,
+      );
+      final raw = route['coordinates'];
+      if (raw is! List) return;
 
-      final response = await http.get(Uri.parse(url));
+      final points = raw
+          .whereType<Map<String, double>>()
+          .map((p) => LatLng(p['lat']!, p['lng']!))
+          .toList();
+      if (points.isEmpty || !mounted) return;
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
+      final distance = route['distance'];
+      final duration = route['duration'];
 
-        // Handle if the response is an array or object
-        final List<dynamic> coords = data['features'][0]['geometry']['coordinates'];
-
-        final points = coords
-            .map((c) => LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()))
-            .toList();
-
-        if (mounted) {
-          setState(() {
-            _routePoints = points;
-
-            // Calculate ETA from the successful API call
-            final summary = data['features'][0]['properties']['summary'];
-            final double distanceMeters = (summary['distance'] as num).toDouble();
-            final double durationSeconds = (summary['duration'] as num).toDouble();
-            _routeDistanceKm = distanceMeters / 1000;
-            _routeDurationMin = (durationSeconds / 60).ceil();
-          });
-        }
-      } else {
-        debugPrint('ORS Error: ${response.statusCode} - ${response.body}');
-      }
+      setState(() {
+        _routePoints = points;
+        if (distance is num) _routeDistanceKm = distance / 1000;
+        if (duration is num) _routeDurationMin = (duration / 60).ceil();
+      });
     } catch (e) {
-      debugPrint('ORS Route Error: $e');
+      debugPrint('Route error: $e');
     }
   }
 
@@ -368,18 +359,18 @@ class _DriverMapScreenState extends State<DriverMapScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            widget.retailerName ?? 'Retailer',
+                            _retailerName ?? 'Retailer',
                             style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
                               color: AppColors.textPrimary,
                             ),
                           ),
-                          if (widget.retailerAddress != null &&
-                              widget.retailerAddress!.isNotEmpty) ...[
+                          if (_retailerAddress != null &&
+                              _retailerAddress!.isNotEmpty) ...[
                             const SizedBox(height: 2),
                             Text(
-                              widget.retailerAddress!,
+                              _retailerAddress!,
                               style: const TextStyle(
                                 fontSize: 12,
                                 color: AppColors.textSecondary,

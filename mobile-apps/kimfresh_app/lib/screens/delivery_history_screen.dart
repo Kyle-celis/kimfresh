@@ -15,6 +15,7 @@ class _DeliveryHistoryScreenState extends State<DeliveryHistoryScreen> {
   bool loading = true;
 
   String? _expandedOrderId;
+  String _rangeFilter = 'all'; // 'all' | 'today' | 'week'
 
   @override
   void initState() {
@@ -41,11 +42,54 @@ class _DeliveryHistoryScreenState extends State<DeliveryHistoryScreen> {
     });
   }
 
+  bool _inRange(dynamic d) {
+    if (_rangeFilter == 'all') return true;
+    final raw = d is Map ? (d['delivery_date'] ?? d['order_date']) : null;
+    final dt = DateTime.tryParse(raw?.toString() ?? '');
+    if (dt == null) return false;
+    final local = dt.toLocal();
+    final now = DateTime.now();
+    if (_rangeFilter == 'today') {
+      return local.year == now.year &&
+          local.month == now.month &&
+          local.day == now.day;
+    }
+    final monday = DateTime(now.year, now.month, now.day)
+        .subtract(Duration(days: now.weekday - 1));
+    return !local.isBefore(monday);
+  }
+
+  Widget _rangeChip(String label, String value) {
+    final selected = _rangeFilter == value;
+    return GestureDetector(
+      onTap: () => setState(() => _rangeFilter = value),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.burgundy : AppColors.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected ? AppColors.burgundy : AppColors.border,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: selected ? Colors.white : AppColors.textPrimary,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     Widget body;
     if (loading) {
-      body = const Center(child: CircularProgressIndicator(color: AppColors.burgundy));
+      body = const Center(
+          child: CircularProgressIndicator(color: AppColors.burgundy));
     } else if (history.isEmpty) {
       body = Center(
         child: Column(
@@ -59,7 +103,8 @@ class _DeliveryHistoryScreenState extends State<DeliveryHistoryScreen> {
                 shape: BoxShape.circle,
               ),
               alignment: Alignment.center,
-              child: const Icon(Icons.history_rounded, size: 48, color: AppColors.burgundy),
+              child: const Icon(Icons.history_rounded,
+                  size: 48, color: AppColors.burgundy),
             ),
             const SizedBox(height: 24),
             const Text(
@@ -79,25 +124,54 @@ class _DeliveryHistoryScreenState extends State<DeliveryHistoryScreen> {
         ),
       );
     } else {
-      body = ListView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-        itemCount: history.length,
-        physics: const AlwaysScrollableScrollPhysics(),
-        itemBuilder: (context, i) {
-          final d = history[i];
-          final orderId = d['order_id']?.toString() ?? '-';
-          final isExpanded = _expandedOrderId == orderId;
+      final filtered = history.where(_inRange).toList();
+      body = Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Row(
+              children: [
+                _rangeChip('All', 'all'),
+                const SizedBox(width: 8),
+                _rangeChip('Today', 'today'),
+                const SizedBox(width: 8),
+                _rangeChip('This week', 'week'),
+              ],
+            ),
+          ),
+          Expanded(
+            child: filtered.isEmpty
+                ? const Center(
+                    child: Text(
+                      'No deliveries in this period.',
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+                    itemCount: filtered.length,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    itemBuilder: (context, i) {
+                      final d = filtered[i];
+                      final orderId = d['order_id']?.toString() ?? '-';
+                      final isExpanded = _expandedOrderId == orderId;
 
-          return _HistoryCard(
-            data: d,
-            isExpanded: isExpanded,
-            onTap: () {
-              setState(() {
-                _expandedOrderId = isExpanded ? null : orderId;
-              });
-            },
-          );
-        },
+                      return _HistoryCard(
+                        data: d,
+                        isExpanded: isExpanded,
+                        onTap: () {
+                          setState(() {
+                            _expandedOrderId = isExpanded ? null : orderId;
+                          });
+                        },
+                      );
+                    },
+                  ),
+          ),
+        ],
       );
     }
 
@@ -114,8 +188,8 @@ class _DeliveryHistoryScreenState extends State<DeliveryHistoryScreen> {
           'Delivery History',
           style: TextStyle(
             color: AppColors.textPrimary,
-            fontWeight: FontWeight.w900, // Matched the weight of Deliveries screen
-            fontSize: 24, // Matched the size of Deliveries screen
+            fontWeight: FontWeight.w900,
+            fontSize: 24,
           ),
         ),
       ),
@@ -139,15 +213,50 @@ class _HistoryCard extends StatelessWidget {
     required this.onTap,
   });
 
+  // ---- date formatting ---------------------------------------------------
   String _formatDate(String? dateStr) {
     if (dateStr == null) return 'Unknown date';
     try {
       final date = DateTime.parse(dateStr);
-      final months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      return '${months[date.month - 1]} ${date.day}, ${date.year} • ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+      final months = [
+        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      ];
+      return '${months[date.month - 1]} ${date.day}, ${date.year} • '
+          '${date.hour.toString().padLeft(2, '0')}:'
+          '${date.minute.toString().padLeft(2, '0')}';
     } catch (e) {
       return dateStr;
     }
+  }
+
+  // ---- item helpers ------------------------------------------------------
+  double _itemPrice(Map it) {
+    final raw = it['unit_price'] ?? it['price'] ?? 0;
+    return double.tryParse(raw.toString()) ?? 0;
+  }
+
+  double _itemQty(Map it) {
+    final raw = it['quantity'] ?? it['qty'] ?? 1;
+    return double.tryParse(raw.toString()) ?? 1;
+  }
+
+  double _lineSubtotal(Map it) {
+    final explicit = it['subtotal'] ?? it['line_total'];
+    if (explicit != null) {
+      final parsed = double.tryParse(explicit.toString());
+      if (parsed != null) return parsed;
+    }
+    return _itemPrice(it) * _itemQty(it);
+  }
+
+  double _totalFor(List items) {
+    double total = 0;
+    for (final raw in items) {
+      if (raw is! Map) continue;
+      total += _lineSubtotal(raw);
+    }
+    return total;
   }
 
   @override
@@ -182,6 +291,7 @@ class _HistoryCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // ---- Header row --------------------------------------
                   Row(
                     children: [
                       Expanded(
@@ -192,7 +302,7 @@ class _HistoryCard extends StatelessWidget {
                               'Order #$orderId',
                               style: const TextStyle(
                                 fontSize: 16,
-                                fontWeight: FontWeight.w700, // Matched card title weight
+                                fontWeight: FontWeight.w700,
                                 color: AppColors.textPrimary,
                               ),
                             ),
@@ -208,7 +318,8 @@ class _HistoryCard extends StatelessWidget {
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
                         decoration: BoxDecoration(
                           color: AppColors.success.withOpacity(0.1),
                           borderRadius: BorderRadius.circular(20),
@@ -224,14 +335,33 @@ class _HistoryCard extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                       Icon(
-                        isExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                        isExpanded
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
                         color: AppColors.textSecondary,
                       ),
                     ],
                   ),
 
+                  // ---- Item preview when collapsed ---------------------
+                  if (items.isNotEmpty && !isExpanded) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _buildPreviewLine(items),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+
+                  // ---- Expanded body -----------------------------------
                   AnimatedCrossFade(
-                    firstChild: const SizedBox(width: double.infinity, height: 0),
+                    firstChild:
+                    const SizedBox(width: double.infinity, height: 0),
                     secondChild: Padding(
                       padding: const EdgeInsets.only(top: 16),
                       child: Column(
@@ -239,27 +369,44 @@ class _HistoryCard extends StatelessWidget {
                         children: [
                           const Divider(height: 1, color: AppColors.border),
                           const SizedBox(height: 16),
+
                           _buildDetailRow(
                             icon: Icons.storefront_rounded,
                             label: 'Retailer',
-                            value: d['retailer_name']?.toString() ?? 'Unknown Retailer',
+                            value: d['retailer_name']?.toString() ??
+                                'Unknown Retailer',
                           ),
                           const SizedBox(height: 12),
+
                           _buildDetailRow(
                             icon: Icons.location_on_outlined,
                             label: 'Address',
-                            value: d['retailer_address']?.toString() ?? 'No address provided',
+                            value: d['retailer_address']?.toString() ??
+                                'No address provided',
                           ),
                           const SizedBox(height: 12),
+
+                          // Summary line (count + total)
                           _buildDetailRow(
                             icon: Icons.inventory_2_outlined,
                             label: 'Items',
-                            value: '${items.length} items delivered',
+                            value: items.isEmpty
+                                ? 'No item details'
+                                : '${items.length} item${items.length == 1 ? '' : 's'} · '
+                                '₱${_totalFor(items).toStringAsFixed(2)}',
                           ),
+
+                          // ---- Item list block -------------------------
+                          if (items.isNotEmpty) ...[
+                            const SizedBox(height: 16),
+                            _buildItemsBlock(items),
+                          ],
                         ],
                       ),
                     ),
-                    crossFadeState: isExpanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+                    crossFadeState: isExpanded
+                        ? CrossFadeState.showSecond
+                        : CrossFadeState.showFirst,
                     duration: const Duration(milliseconds: 300),
                     sizeCurve: Curves.easeInOut,
                   ),
@@ -272,7 +419,29 @@ class _HistoryCard extends StatelessWidget {
     );
   }
 
-  Widget _buildDetailRow({required IconData icon, required String label, required String value}) {
+  // ---- collapsed preview: "Napa Cabbage ×2, Radish ×1 +3 more" -----------
+  String _buildPreviewLine(List items) {
+    final preview = items.take(3).map((it) {
+      if (it is! Map) return '';
+      final name = it['product_name']?.toString() ??
+          it['name']?.toString() ??
+          'Item';
+      final qty = _itemQty(it);
+      final qtyStr =
+      qty == qty.roundToDouble() ? qty.toInt().toString() : '$qty';
+      return '$name ×$qtyStr';
+    }).where((s) => s.isNotEmpty).join(', ');
+
+    final extra = items.length > 3 ? ' +${items.length - 3} more' : '';
+    return '$preview$extra';
+  }
+
+  // ---- one labeled detail row --------------------------------------------
+  Widget _buildDetailRow({
+    required IconData icon,
+    required String label,
+    required String value,
+  }) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -302,7 +471,7 @@ class _HistoryCard extends StatelessWidget {
                 value,
                 style: const TextStyle(
                   fontSize: 13,
-                  fontWeight: FontWeight.w500, // Matched body text weight
+                  fontWeight: FontWeight.w500,
                   color: AppColors.textPrimary,
                 ),
               ),
@@ -310,6 +479,116 @@ class _HistoryCard extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+
+  // ---- item list block ---------------------------------------------------
+  Widget _buildItemsBlock(List items) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.canvas,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border.withOpacity(0.6)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'ORDER ITEMS',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textSecondary,
+              letterSpacing: 0.6,
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          ...items.map((raw) {
+            if (raw is! Map) return const SizedBox.shrink();
+            final name = raw['product_name']?.toString() ??
+                raw['name']?.toString() ??
+                'Unknown Product';
+            final qty = _itemQty(raw);
+            final unit = _itemPrice(raw);
+            final qtyStr = qty == qty.roundToDouble()
+                ? qty.toInt().toString()
+                : qty.toStringAsFixed(2);
+
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: const BoxDecoration(
+                      color: AppColors.burgundy,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      name,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    'x$qtyStr',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  if (unit > 0) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      '₱${unit.toStringAsFixed(2)}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          }),
+
+          const SizedBox(height: 8),
+          const Divider(height: 1, color: AppColors.border),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Text(
+                'Subtotal',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '₱${_totalFor(items).toStringAsFixed(2)}',
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.burgundy,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

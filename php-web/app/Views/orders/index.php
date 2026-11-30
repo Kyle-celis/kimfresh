@@ -1,4 +1,8 @@
 <?php /* Orders view - vars from OrderController::index() */ ?>
+<?php
+$rangeKey = $range ?? 'all';
+$rangeQs  = $rangeKey !== 'all' ? '&range=' . urlencode($rangeKey) : '';
+?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -73,8 +77,8 @@
 
         /* ---------- Kebab & Export ---------- */
         .menu-wrap { position: relative; display: inline-block; z-index: 999; }
-        .pill-btn.solid { height: 44px; padding: 0 16px; font-size: 20px; font-weight: 900; letter-spacing: 1px; min-width: 48px; justify-content: center; background: #C34200; color: #fff; border-radius: 999px; border: none; cursor: pointer; display: inline-flex; align-items: center; }
-        .pop { position: absolute; top: 52px; right: 0; min-width: 190px; background: #fff; border: 1px solid #eee; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.15); padding: 8px; display: none; z-index: 999; }
+        .pill-btn.solid { height: 36px; padding: 0 12px; font-size: 18px; font-weight: 900; letter-spacing: 1px; min-width: 40px; justify-content: center; background: #C34200; color: #fff; border-radius: 999px; border: none; cursor: pointer; display: inline-flex; align-items: center; }
+        .pop { position: absolute; top: 44px; right: 0; min-width: 190px; background: #fff; border: 1px solid #eee; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.15); padding: 8px; display: none; z-index: 999; }
         .pop.show { display: block; }
         .pop a { display: block; width: 100%; text-align: left; padding: 9px 12px; font-size: 13px; font-weight: 600; color: #333; text-decoration: none; border-radius: 8px; }
         .pop a:hover { background: #fdf0e6; color: #C34200; }
@@ -82,6 +86,8 @@
         /* ---------- Filters (Tabs) ---------- */
         .toolbar { margin-bottom: 20px; }
         .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+        .toolbar-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+        .toolbar-actions form { display: flex; align-items: center; gap: 10px; }
         .tab { padding: 8px 16px; background: #fff; border: 1px solid #ddd; border-radius: 999px; font-size: 13px; font-weight: 700; color: #555; text-decoration: none; transition: 0.2s; display: flex; align-items: center; gap: 6px; }
         .tab:hover { background: #fdf0e6; border-color: #C34200; color: #C34200; }
         .tab.active { background: #C34200; border-color: #C34200; color: #fff; }
@@ -105,6 +111,8 @@
         .status-pill.delivered { color: #1d4ed8; background: #dbeafe; }
         .status-pill.rejected, .status-pill.cancelled { color: #991b1b; background: #fee2e2; }
         .status-pill.waiting_for_pickup, .status-pill.in_transit { color: #c2410c; background: #ffedd5; }
+        .reject-reason { font-size: 11px; color: #991b1b; margin-top: 4px; max-width: 180px; line-height: 1.3; }
+        .range-select { padding: 9px 14px; border-radius: 999px; border: 1px solid #ddd; background: #fff; color: #444; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; }
 
         .action-group { display: flex; gap: 6px; justify-content: center; align-items: center; }
         .btn-approve { background: #15803d; color: white; padding: 6px 14px; font-size: 12px; font-weight: 700; border: none; border-radius: 6px; cursor: pointer; transition: 0.2s; }
@@ -131,6 +139,23 @@
         .bulk-btn.cancel:hover { color: white; }
         
         .new-order-highlight { background-color: #fef3c7 !important; transition: background-color 3s ease-out; }
+
+        /* ---------- Grouped trips ---------- */
+        .batch-panel { background: #fff; border-radius: 16px; padding: 16px 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); margin-bottom: 18px; }
+        .batch-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+        .batch-panel-head h3 { margin: 0; font-size: 15px; font-weight: 800; color: #333; }
+        .batch-panel-head > span { font-size: 12px; font-weight: 700; color: #C34200; background: #fff4ec; padding: 4px 10px; border-radius: 999px; }
+        .batch-list { display: flex; gap: 12px; flex-wrap: wrap; }
+        .batch-card { border: 1px solid #eee; border-radius: 12px; padding: 10px 14px; min-width: 240px; }
+        .batch-driver { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+        .batch-driver strong { font-size: 13px; color: #222; }
+        .batch-driver span { font-size: 11px; font-weight: 800; color: #C34200; text-transform: uppercase; letter-spacing: .3px; }
+        .batch-open { font-size: 11px; font-weight: 800; color: #C34200; text-decoration: none; white-space: nowrap; }
+        .batch-open:hover { text-decoration: underline; }
+        .batch-orders { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .batch-orders a { font-size: 12px; font-weight: 600; color: #444; background: #f6f7f9; border-radius: 8px; padding: 4px 8px; text-decoration: none; }
+        .batch-orders a:hover { background: #fdf0e6; color: #C34200; }
+        .batch-tag { display: inline-block; margin-left: 6px; padding: 2px 7px; border-radius: 999px; background: #ffedd5; color: #c2410c; font-size: 10px; font-weight: 800; vertical-align: middle; white-space: nowrap; }
         .alert-success { background: #dcfce7; color: #166534; padding: 12px; border-radius: 8px; margin-bottom: 20px; font-weight: bold; border: 1px solid #bbf7d0; }
     </style>
 </head>
@@ -171,7 +196,7 @@
                         </div>
                         <a href="/php-web/public/settings" class="dropdown-item">Settings</a>
                         <a href="/php-web/public/logs" class="dropdown-item">Activity Logs</a>
-                        <a href="/php-web/public/logout" class="dropdown-item" style="color: #C34200;">Logout</a>
+                        <form method="POST" action="/php-web/public/logout" style="margin:0;"><?= csrf_field() ?><button type="submit" class="dropdown-item" style="color:#C34200;background:none;border:0;cursor:pointer;width:100%;text-align:left;">Logout</button></form>
                     </div>
                 </div>
                 <div class="notification-container" id="notifContainer">
@@ -209,14 +234,26 @@
 
                 <div class="toolbar" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
                     <div class="tabs">
-                        <a href="?status=all&sort=<?php echo $sort; ?>" class="tab <?php echo $current_filter == 'all' ? 'active' : ''; ?>" style="text-decoration:none;">All <span><?php echo ($counts['all'] ?? 0); ?></span></a>
-                        <a href="?status=pending&sort=<?php echo $sort; ?>" class="tab <?php echo $current_filter == 'pending' ? 'active' : ''; ?>" style="text-decoration:none;">Pending <span><?php echo ($counts['pending'] ?? 0); ?></span></a>
-                        <a href="?status=approved&sort=<?php echo $sort; ?>" class="tab <?php echo $current_filter == 'approved' ? 'active' : ''; ?>" style="text-decoration:none;">Approved <span><?php echo ($counts['approved'] ?? 0); ?></span></a>
-                        <a href="?status=waiting_for_pickup&sort=<?php echo $sort; ?>" class="tab <?php echo $current_filter == 'waiting_for_pickup' ? 'active' : ''; ?>" style="text-decoration:none;">In Pickup <span><?php echo ($counts['waiting_for_pickup'] ?? 0); ?></span></a>
-                        <a href="?status=delivered&sort=<?php echo $sort; ?>" class="tab <?php echo $current_filter == 'delivered' ? 'active' : ''; ?>" style="text-decoration:none;">Delivered <span><?php echo ($counts['delivered'] ?? 0); ?></span></a>
-                        <a href="?status=rejected&sort=<?php echo $sort; ?>" class="tab <?php echo $current_filter == 'rejected' ? 'active' : ''; ?>" style="text-decoration:none;">Rejected <span><?php echo ($counts['rejected'] ?? 0); ?></span></a>
-                        <a href="?status=cancelled&sort=<?php echo $sort; ?>" class="tab <?php echo $current_filter == 'cancelled' ? 'active' : ''; ?>" style="text-decoration:none;">Cancelled <span><?php echo ($counts['cancelled'] ?? 0); ?></span></a>
+                        <a href="?status=all&sort=<?php echo $sort; ?><?php echo $rangeQs; ?>" class="tab <?php echo $current_filter == 'all' ? 'active' : ''; ?>" style="text-decoration:none;">All <span><?php echo ($counts['all'] ?? 0); ?></span></a>
+                        <a href="?status=pending&sort=<?php echo $sort; ?><?php echo $rangeQs; ?>" class="tab <?php echo $current_filter == 'pending' ? 'active' : ''; ?>" style="text-decoration:none;">Pending <span><?php echo ($counts['pending'] ?? 0); ?></span></a>
+                        <a href="?status=approved&sort=<?php echo $sort; ?><?php echo $rangeQs; ?>" class="tab <?php echo $current_filter == 'approved' ? 'active' : ''; ?>" style="text-decoration:none;">Approved <span><?php echo ($counts['approved'] ?? 0); ?></span></a>
+                        <a href="?status=waiting_for_pickup&sort=<?php echo $sort; ?><?php echo $rangeQs; ?>" class="tab <?php echo $current_filter == 'waiting_for_pickup' ? 'active' : ''; ?>" style="text-decoration:none;">In Pickup <span><?php echo ($counts['waiting_for_pickup'] ?? 0); ?></span></a>
+                        <a href="?status=delivered&sort=<?php echo $sort; ?><?php echo $rangeQs; ?>" class="tab <?php echo $current_filter == 'delivered' ? 'active' : ''; ?>" style="text-decoration:none;">Delivered <span><?php echo ($counts['delivered'] ?? 0); ?></span></a>
+                        <a href="?status=rejected&sort=<?php echo $sort; ?><?php echo $rangeQs; ?>" class="tab <?php echo $current_filter == 'rejected' ? 'active' : ''; ?>" style="text-decoration:none;">Rejected <span><?php echo ($counts['rejected'] ?? 0); ?></span></a>
+                        <a href="?status=cancelled&sort=<?php echo $sort; ?><?php echo $rangeQs; ?>" class="tab <?php echo $current_filter == 'cancelled' ? 'active' : ''; ?>" style="text-decoration:none;">Cancelled <span><?php echo ($counts['cancelled'] ?? 0); ?></span></a>
                                         </div>
+                    <div class="toolbar-actions">
+                    <form method="get" action="/php-web/public/orders">
+                        <input type="hidden" name="status" value="<?php echo htmlspecialchars($current_filter); ?>">
+                        <input type="hidden" name="sort" value="<?php echo htmlspecialchars($sort); ?>">
+                        <label for="rangeFilter" style="font-size:13px; font-weight:700; color:#555;">Period</label>
+                        <select class="range-select" name="range" id="rangeFilter" onchange="this.form.submit()">
+                            <option value="all"   <?php echo $rangeKey === 'all'   ? 'selected' : ''; ?>>All time</option>
+                            <option value="today" <?php echo $rangeKey === 'today' ? 'selected' : ''; ?>>Today</option>
+                            <option value="week"  <?php echo $rangeKey === 'week'  ? 'selected' : ''; ?>>This week</option>
+                            <option value="month" <?php echo $rangeKey === 'month' ? 'selected' : ''; ?>>This month</option>
+                        </select>
+                    </form>
                     <div class="menu-wrap">
                         <button type="button" class="pill-btn solid" onclick="togglePop(event, 'exportPopOrder')" title="Options">&#8942;</button>
                         <div class="pop" id="exportPopOrder">
@@ -224,21 +261,48 @@
                             <a href="/php-web/public/orders/export_csv">Export CSV</a>
                         </div>
                     </div>
+                    </div>
                 </div>
+
+                <?php if (!empty($batches)): ?>
+                    <div class="batch-panel no-print">
+                        <div class="batch-panel-head">
+                            <h3>Grouped trips in progress</h3>
+                            <span><?= count($batches) ?> active <?= count($batches) === 1 ? 'batch' : 'batches' ?></span>
+                        </div>
+                        <div class="batch-list">
+                            <?php foreach ($batches as $batch): ?>
+                                <div class="batch-card">
+                                    <div class="batch-driver">
+                                        <strong><?= htmlspecialchars($batch['driver_name']) ?></strong>
+                                        <span><?= (int)$batch['count'] ?> orders</span>
+                                        <a class="batch-open" href="/php-web/public/drivers/batch?driver_id=<?= (int)$batch['driver_id'] ?>">View batch &rarr;</a>
+                                    </div>
+                                    <div class="batch-orders">
+                                        <?php foreach ($batch['orders'] as $bo): ?>
+                                            <a href="/php-web/public/orders/view?id=<?= (int)$bo['order_id'] ?>" title="Delivery: <?= htmlspecialchars(strtoupper($bo['delivery_status'])) ?>">#<?= (int)$bo['order_id'] ?><?= !empty($bo['store_name']) ? ' ' . htmlspecialchars($bo['store_name']) : '' ?></a>
+                                        <?php endforeach; ?>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                <?php endif; ?>
 
                 <div class="orders-box">
                     <form method="POST" id="bulkForm">
                         <?= csrf_field() ?>
+                        <input type="hidden" name="return_range" value="<?php echo htmlspecialchars($rangeKey); ?>">
                         <table class="orders-table">
                             <thead>
                                 <tr>
                                     <th class="col-checkbox"><input type="checkbox" id="selectAll"></th>
-                                    <th><a href="?status=<?php echo $current_filter; ?>&sort=<?php echo ($sort == 'id_asc' ? 'id_desc' : 'id_asc'); ?>" style="text-decoration:none; color:inherit;">Order &#8597;</a></th>
-                                    <th><a href="?status=<?php echo $current_filter; ?>&sort=<?php echo ($sort == 'retailer_asc' ? 'retailer_desc' : 'retailer_asc'); ?>" style="text-decoration:none; color:inherit;">Retailer &#8597;</a></th>
-                                    <th>Date</th>
+                                    <th><a href="?status=<?php echo $current_filter; ?>&sort=<?php echo ($sort == 'id_asc' ? 'id_desc' : 'id_asc'); ?><?php echo $rangeQs; ?>" style="text-decoration:none; color:inherit;">Order &#8597;</a></th>
+                                    <th><a href="?status=<?php echo $current_filter; ?>&sort=<?php echo ($sort == 'retailer_asc' ? 'retailer_desc' : 'retailer_asc'); ?><?php echo $rangeQs; ?>" style="text-decoration:none; color:inherit;">Retailer &#8597;</a></th>
+                                    <th><a href="?status=<?php echo $current_filter; ?>&sort=<?php echo ($sort == 'date_asc' ? 'date_desc' : 'date_asc'); ?><?php echo $rangeQs; ?>" style="text-decoration:none; color:inherit;">Date &#8597;</a></th>
                                     <th>Items</th>
-                                    <th><a href="?status=<?php echo $current_filter; ?>&sort=<?php echo ($sort == 'total_asc' ? 'total_desc' : 'total_asc'); ?>" style="text-decoration:none; color:inherit;">Total &#8597;</a></th>
-                                    <th><a href="?status=<?php echo $current_filter; ?>&sort=<?php echo ($sort == 'status_asc' ? 'status_desc' : 'status_asc'); ?>" style="text-decoration:none; color:inherit;">Status &#8597;</a></th>
+                                    <th><a href="?status=<?php echo $current_filter; ?>&sort=<?php echo ($sort == 'total_asc' ? 'total_desc' : 'total_asc'); ?><?php echo $rangeQs; ?>" style="text-decoration:none; color:inherit;">Total &#8597;</a></th>
+                                    <th><a href="?status=<?php echo $current_filter; ?>&sort=<?php echo ($sort == 'status_asc' ? 'status_desc' : 'status_asc'); ?><?php echo $rangeQs; ?>" style="text-decoration:none; color:inherit;">Status &#8597;</a></th>
                                     <th>Action</th>
                                 </tr>
                             </thead>
@@ -262,12 +326,19 @@
                                             echo "<td class='col-checkbox'></td>";
                                         }
                                         
-                                        echo "<td><span class='order-no'>#" . $row["order_id"] . "</span></td>";
+                                        $batchInfo = $batchesByOrder[(int)$row['order_id']] ?? null;
+                                        $batchTag  = $batchInfo
+                                            ? "<span class='batch-tag' title='Grouped trip with " . htmlspecialchars($batchInfo['driver_name'], ENT_QUOTES) . "'>Batch " . (int)$batchInfo['position'] . "/" . (int)$batchInfo['total'] . "</span>"
+                                            : '';
+                                        echo "<td><span class='order-no'>#" . $row["order_id"] . "</span>" . $batchTag . "</td>";
                                         echo "<td><strong>" . htmlspecialchars($row["retailer_name"]) . "</strong></td>";
                                         echo "<td>" . date('M d, Y, g:i A', strtotime($row['order_date'])) . "</td>";
                                         echo "<td>" . $item_count . " items</td>";
                                         echo "<td class='num'>&#8369;" . number_format($row["total_amount"], 2) . "</td>";
-                                        echo "<td><span class='status-pill " . $status . "'>" . $displayStatus . "</span></td>";
+                                        $rejectReason = ($row['order_status'] === 'rejected' && !empty($row['rejection_reason']))
+                                            ? "<div class='reject-reason'>" . htmlspecialchars($row['rejection_reason']) . "</div>"
+                                            : '';
+                                        echo "<td><span class='status-pill " . $status . "'>" . $displayStatus . "</span>" . $rejectReason . "</td>";
                                         
                                         echo "<td>";
                                         echo "<div class='action-group'>";
@@ -303,7 +374,7 @@
                 <?php if ($total_pages > 1): ?>
                 <div class="pagination">
                     <?php if ($page > 1): ?>
-                        <a href="?status=<?php echo $current_filter; ?>&sort=<?php echo $sort; ?>&page=<?php echo $page - 1; ?>">Prev</a>
+                        <a href="?status=<?php echo $current_filter; ?>&sort=<?php echo $sort; ?><?php echo $rangeQs; ?>&page=<?php echo $page - 1; ?>">Prev</a>
                     <?php else: ?>
                         <span class="disabled">Prev</span>
                     <?php endif; ?>
@@ -312,12 +383,12 @@
                         <?php if ($i == $page): ?>
                             <span class="active"><?php echo $i; ?></span>
                         <?php else: ?>
-                            <a href="?status=<?php echo $current_filter; ?>&sort=<?php echo $sort; ?>&page=<?php echo $i; ?>"><?php echo $i; ?></a>
+                            <a href="?status=<?php echo $current_filter; ?>&sort=<?php echo $sort; ?><?php echo $rangeQs; ?>&page=<?php echo $i; ?>"><?php echo $i; ?></a>
                         <?php endif; ?>
                     <?php endfor; ?>
 
                     <?php if ($page < $total_pages): ?>
-                        <a href="?status=<?php echo $current_filter; ?>&sort=<?php echo $sort; ?>&page=<?php echo $page + 1; ?>">Next</a>
+                        <a href="?status=<?php echo $current_filter; ?>&sort=<?php echo $sort; ?><?php echo $rangeQs; ?>&page=<?php echo $page + 1; ?>">Next</a>
                     <?php else: ?>
                         <span class="disabled">Next</span>
                     <?php endif; ?>
@@ -326,6 +397,19 @@
             </main>
         </div>
     </div>
+
+    <dialog id="rejectModal" style="width: 90%; max-width: 440px; border: none; border-radius: 12px; padding: 24px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); margin: auto;">
+        <style>#rejectModal::backdrop { background: rgba(0, 0, 0, 0.5); }</style>
+        <h2 style="margin-top:0; color: #991b1b;" id="rejectModalTitle">Reject Order</h2>
+        <p style="font-size: 14px; color: #555; margin-bottom: 14px;" id="rejectModalMessage">Tell the retailer why this order is being rejected.</p>
+        <label for="rejectReasonInput" style="display:block; font-size:13px; font-weight:700; color:#333; margin-bottom:6px;">Reason for rejection</label>
+        <textarea id="rejectReasonInput" rows="4" placeholder="e.g. Requested items are out of stock." style="width:100%; box-sizing:border-box; padding:10px 12px; border:1px solid #ddd; border-radius:8px; font-family:inherit; font-size:14px; resize:vertical;"></textarea>
+        <div id="rejectReasonError" style="display:none; color:#dc2626; font-size:12px; font-weight:700; margin-top:6px;">Please enter a reason before rejecting.</div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px;">
+            <button type="button" onclick="document.getElementById('rejectModal').close()" style="padding: 10px 20px; background: #eee; border: none; border-radius: 8px; font-weight: bold; cursor: pointer;">Cancel</button>
+            <button type="button" id="rejectConfirmBtn" style="padding: 10px 20px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; color: white; background:#dc2626;">Reject</button>
+        </div>
+    </dialog>
 
     <dialog id="actionModal" style="width: 90%; max-width: 400px; border: none; border-radius: 12px; padding: 24px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); margin: auto;">
         <style>#actionModal::backdrop { background: rgba(0, 0, 0, 0.5); }</style>
@@ -450,14 +534,68 @@
             if (pendingAction) { pendingAction(); actionModal.close(); }
         });
 
-        function submitBulk(action) {
+        // REJECTION REASON MODAL
+        const rejectModal = document.getElementById('rejectModal');
+        const rejectReasonInput = document.getElementById('rejectReasonInput');
+        const rejectReasonError = document.getElementById('rejectReasonError');
+        let pendingReject = null;
+
+        function openRejectModal(mode, orderId) {
+            pendingReject = { mode: mode, orderId: orderId };
             const count = document.querySelectorAll('.order-checkbox:checked').length;
-            const isApprove = action === 'approve';
+            document.getElementById('rejectModalTitle').textContent =
+                mode === 'bulk' ? 'Reject Orders' : 'Reject Order #' + orderId;
+            document.getElementById('rejectModalMessage').textContent =
+                mode === 'bulk'
+                    ? 'This reason will be shown to the retailer for all ' + count + ' selected orders.'
+                    : 'This reason will be shown to the retailer.';
+            rejectReasonInput.value = '';
+            rejectReasonError.style.display = 'none';
+            rejectModal.showModal();
+            setTimeout(() => rejectReasonInput.focus(), 50);
+        }
+
+        document.getElementById('rejectConfirmBtn').addEventListener('click', function() {
+            const reason = rejectReasonInput.value.trim();
+            if (!reason) {
+                rejectReasonError.style.display = 'block';
+                rejectReasonInput.focus();
+                return;
+            }
+
+            const form = document.getElementById('bulkForm');
+            const addHidden = (name, value) => {
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = name;
+                input.value = value;
+                form.appendChild(input);
+            };
+
+            if (pendingReject.mode === 'bulk') {
+                document.getElementById('bulkActionInput').value = 'reject';
+                addHidden('bulk_rejection_reason', reason);
+            } else {
+                addHidden('reject_order', '1');
+                addHidden('order_id', pendingReject.orderId);
+                addHidden('rejection_reason', reason);
+            }
+
+            rejectModal.close();
+            form.submit();
+        });
+
+        function submitBulk(action) {
+            if (action === 'reject') {
+                openRejectModal('bulk', null);
+                return;
+            }
+            const count = document.querySelectorAll('.order-checkbox:checked').length;
             openConfirmModal(
-                isApprove ? "Approve Orders" : "Reject Orders",
-                "Are you sure you want to " + action + " these " + count + " orders?",
-                isApprove ? "Approve Selected" : "Reject Selected",
-                isApprove ? "#15803d" : "#dc2626",
+                "Approve Orders",
+                "Are you sure you want to approve these " + count + " orders?",
+                "Approve Selected",
+                "#15803d",
                 function() {
                     document.getElementById('bulkActionInput').value = action;
                     document.getElementById('bulkForm').submit();
@@ -466,12 +604,15 @@
         }
 
         function submitSingle(action, orderId) {
-            const isApprove = action === 'approve';
+            if (action === 'reject') {
+                openRejectModal('single', orderId);
+                return;
+            }
             openConfirmModal(
-                isApprove ? "Approve Order" : "Reject Order",
-                "Are you sure you want to " + action + " Order #" + orderId + "?",
-                isApprove ? "Approve" : "Reject",
-                isApprove ? "#15803d" : "#dc2626",
+                "Approve Order",
+                "Are you sure you want to approve Order #" + orderId + "?",
+                "Approve",
+                "#15803d",
                 function() {
                     const form = document.getElementById('bulkForm');
                     const actionInput = document.createElement('input');

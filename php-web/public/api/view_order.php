@@ -1,14 +1,10 @@
 <?php
-header('Content-Type: application/json');
-header('Access-Control-Allow-Origin: *');
-require_once __DIR__ . '/../../config/db.php';
+// public/api/view_order.php — orders for the authenticated retailer.
+require_once __DIR__ . '/_bootstrap.php';
 
-if (!isset($_GET['retailer_id'])) {
-    echo json_encode(["success" => false, "message" => "Missing retailer_id"]);
-    exit;
-}
-
-$retailer_id = (int)$_GET['retailer_id'];
+api_require_method(['GET']);
+$auth = ApiAuth::require($conn, 'retailer');
+$retailer_id = (int)$auth['id'];
 
 // Get the orders and join with the items to get product names
 $sql = "
@@ -17,7 +13,12 @@ $sql = "
         o.order_date, 
         o.order_status, 
         o.total_amount,
-        d.name AS driver_name,
+        MAX(o.payment_method) AS payment_method,
+        MAX(o.rejection_reason) AS rejection_reason,
+        MAX(del.delivery_status) AS delivery_status,
+        MAX(del.delivery_id) AS delivery_id,
+        MAX(del.delivery_date) AS assigned_at,
+        MAX(d.name) AS driver_name,
         MAX(del.proof_photo) AS proof_photo,
         MAX(del.proof_uploaded_at) AS proof_uploaded_at,
         GROUP_CONCAT(p.name SEPARATOR ', ') AS product_name
@@ -40,19 +41,37 @@ $orders = [];
 while ($row = $result->fetch_assoc()) {
     // Format total to be a number so Flutter handles it easily
     $row['total_amount'] = (float)$row['total_amount'];
+    $row['payment_method'] = $row['payment_method'] ?: 'cash_on_hand';
 
-    // Absolute URL so the Flutter app can load the proof image directly
+    // Line items for the receipt shown once the admin approves the order.
+    $items = [];
+    $itemStmt = $conn->prepare("
+        SELECT p.name AS product_name, oi.quantity, oi.unit_price,
+               COALESCE(oi.subtotal, oi.unit_price * oi.quantity) AS subtotal
+        FROM order_item oi
+        LEFT JOIN product p ON oi.product_id = p.product_id
+        WHERE oi.order_id = ?
+        ORDER BY oi.order_item_id ASC
+    ");
+    $orderId = (int)$row['order_id'];
+    $itemStmt->bind_param('i', $orderId);
+    $itemStmt->execute();
+    $itemRes = $itemStmt->get_result();
+    while ($item = $itemRes->fetch_assoc()) {
+        $item['quantity'] = (int)$item['quantity'];
+        $item['unit_price'] = (float)$item['unit_price'];
+        $item['subtotal'] = (float)$item['subtotal'];
+        $items[] = $item;
+    }
+    $row['items'] = $items;
+
+    // Proof photos are private; the app sends its bearer token to this endpoint.
     $row['proof_url'] = null;
-    if (!empty($row['proof_photo'])) {
-        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-        $host   = $_SERVER['HTTP_HOST'] ?? 'localhost';
-        $row['proof_url'] = $scheme . '://' . $host . $row['proof_photo'];
+    if (!empty($row['proof_photo']) && !empty($row['delivery_id'])) {
+        $row['proof_url'] = rtrim((string)KIMFRESH_APP_URL, '/') . '/php-web/public/api/delivery_proof.php?delivery_id=' . (int)$row['delivery_id'];
     }
 
     $orders[] = $row;
 }
 
-echo json_encode($orders);
-$stmt->close();
-$conn->close();
-?>
+api_json($orders);

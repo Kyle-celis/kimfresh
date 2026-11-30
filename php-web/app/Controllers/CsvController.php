@@ -28,13 +28,19 @@ class CsvController extends Controller
     public function importProducts()
     {
         $this->requireAuth();
+        require_once __DIR__ . '/../../core/Input.php';
 
         if (!isset($_POST['import_csv']) || !isset($_FILES['csv_file'])) {
             $this->redirect('/php-web/public/products');
         }
 
         $file = $_FILES['csv_file']['tmp_name'];
-        if ($_FILES['csv_file']['error'] !== UPLOAD_ERR_OK) {
+        if ($_FILES['csv_file']['error'] !== UPLOAD_ERR_OK || ($_FILES['csv_file']['size'] ?? 0) > 5 * 1024 * 1024) {
+            $this->redirect('/php-web/public/products?error=upload');
+        }
+
+        $extension = strtolower(pathinfo($_FILES['csv_file']['name'] ?? '', PATHINFO_EXTENSION));
+        if ($extension !== 'csv') {
             $this->redirect('/php-web/public/products?error=upload');
         }
 
@@ -60,6 +66,10 @@ class CsvController extends Controller
                 name=VALUES(name), description=VALUES(description), sku=VALUES(sku), unit_price=VALUES(unit_price),
                 stock_quantity=VALUES(stock_quantity), reorder_level=VALUES(reorder_level), status=VALUES(status)
             ");
+            $deletedLookup = $this->conn->prepare(
+                "SELECT product_id, sku FROM product WHERE status = 'deleted'
+                 AND LOWER(TRIM(name)) = LOWER(TRIM(?)) ORDER BY product_id DESC LIMIT 1"
+            );
 
             while (($data = fgetcsv($handle, 1000, ",")) !== false) {
                 if (empty($data) || !isset($data[1])) continue;
@@ -67,22 +77,40 @@ class CsvController extends Controller
                 $row = array_combine($headers, array_slice($data, 0, count($headers)));
                 if (!$row) continue;
 
-                $product_id = !empty($row['product_id']) ? trim($row['product_id']) : '';
-                $name       = $row['name'] ?? '';
-                if (trim($name) === '') continue;
+                $product_id = !empty($row['product_id']) ? (int)$row['product_id'] : 0;
+                $name = kimfresh_text($row['name'] ?? '', 150);
+                if ($name === '') continue;
 
-                $description = $row['description'] ?? '';
-                $price   = isset($row['unit_price'])   ? (float)$row['unit_price']   : 0.00;
-                $stock   = isset($row['stock_quantity'])? (int)$row['stock_quantity']: 0;
-                $reorder = isset($row['reorder_level']) ? (int)$row['reorder_level'] : 5;
-                $status  = !empty($row['status'])       ? trim($row['status'])       : 'available';
+                // Re-importing a deleted product restores that row instead of adding a duplicate.
+                $restoredSku = null;
+                if ($product_id <= 0) {
+                    $deletedLookup->bind_param('s', $name);
+                    $deletedLookup->execute();
+                    $deleted = $deletedLookup->get_result()->fetch_assoc();
+                    if ($deleted) {
+                        $product_id = (int)$deleted['product_id'];
+                        $restoredSku = trim((string)$deleted['sku']);
+                        if ($restoredSku === '') $restoredSku = null;
+                    }
+                }
 
-                $sku = $row['sku'] ?? '';
-                if (trim($sku) === '' || strtoupper(trim($sku)) === 'KIM-NEW') {
+                $description = kimfresh_text($row['description'] ?? '', 1000);
+                $price   = isset($row['unit_price'])   ? max(0, (float)$row['unit_price'])   : 0.00;
+                $stock   = isset($row['stock_quantity'])? max(0, (int)$row['stock_quantity']): 0;
+                $reorder = isset($row['reorder_level']) ? max(0, (int)$row['reorder_level']) : 5;
+                $status  = !empty($row['status'])       ? strtolower(kimfresh_text($row['status'], 20)) : 'available';
+                if (!in_array($status, ['available', 'low_stock', 'out_of_stock'], true)) {
+                    $status = 'available';
+                }
+
+                $sku = kimfresh_text($row['sku'] ?? '', 50);
+                if (trim($sku) === '') {
+                    $sku = $restoredSku ?? 'KKD-' . str_pad($next_id, 3, '0', STR_PAD_LEFT);
+                } elseif (strtoupper(trim($sku)) === 'KIM-NEW') {
                     $sku = 'KKD-' . str_pad($next_id, 3, '0', STR_PAD_LEFT);
                 }
 
-                $safe_id = $product_id === '' ? 0 : (int)$product_id;
+                $safe_id = $product_id;
 
                 $stmt->bind_param("issdiss", $safe_id, $name, $sku, $price, $stock, $reorder, $status);
                 $stmt->execute();
@@ -102,7 +130,8 @@ class CsvController extends Controller
         } catch (Throwable $e) {
             $this->conn->rollback();
             if (is_resource($handle)) fclose($handle);
-            $this->redirect('/php-web/public/products?error=import&msg=' . urlencode($e->getMessage()));
+            error_log('[KimFresh CSV import] ' . $e->getMessage());
+            $this->redirect('/php-web/public/products?error=import');
         }
     }
 }

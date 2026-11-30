@@ -1,27 +1,25 @@
 <?php
-header('Content-Type: application/json');
-header('Access-Control-Allow-Origin: *');
-require_once __DIR__ . '/../../config/db.php';
+// public/api/update_retailer_location.php — save the authenticated retailer's store pin.
+require_once __DIR__ . '/_bootstrap.php';
 
-$data = json_decode(file_get_contents("php://input"), true);
+api_require_method(['POST']);
+$auth = ApiAuth::require($conn, 'retailer');
+$retailer_id = (int)$auth['id'];
 
-if (!isset($data['retailer_id']) || !isset($data['lat']) || !isset($data['lng'])) {
-    echo json_encode(["success" => false, "message" => "Missing data"]);
-    exit;
+$data = kimfresh_json_body();
+$lat = isset($data['lat']) && is_numeric($data['lat']) ? (float)$data['lat'] : null;
+$lng = isset($data['lng']) && is_numeric($data['lng']) ? (float)$data['lng'] : null;
+
+if ($lat === null || $lng === null) {
+    api_fail('Missing data.');
 }
-
-$retailer_id = (int)$data['retailer_id'];
-$lat = (float)$data['lat'];
-$lng = (float)$data['lng'];
+if ($lat < -90 || $lat > 90 || $lng < -180 || $lng > 180) {
+    api_fail('Invalid coordinates.');
+}
 
 $stmt = $conn->prepare("UPDATE retailer SET lat = ?, lng = ? WHERE retailer_id = ?");
-$stmt->bind_param("ddi", $lat, $lng, $retailer_id);
-
-if ($stmt->execute()) {
-    echo json_encode(["success" => true, "message" => "Store location saved!"]);
-} else {
-    echo json_encode(["success" => false, "message" => "Database update failed"]);
-}
+$stmt->bind_param('ddi', $lat, $lng, $retailer_id);
+$stmt->execute();
 $stmt->close();
-$conn->close();
-?>
+
+api_json(['success' => true, 'message' => 'Store location saved!']);

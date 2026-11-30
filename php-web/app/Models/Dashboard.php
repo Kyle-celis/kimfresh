@@ -13,8 +13,9 @@ class Dashboard extends Model
             'rejected'         => $this->conn->query("SELECT COUNT(*) AS c FROM `order` WHERE order_status = 'rejected' AND $dateFilter")->fetch_assoc()['c'],
             'lowStock'         => $this->conn->query("SELECT COUNT(*) AS c FROM product WHERE status = 'available' AND stock_quantity <= reorder_level")->fetch_assoc()['c'],
             'totalProducts'    => $this->conn->query("SELECT COUNT(*) AS c FROM product WHERE status = 'available'")->fetch_assoc()['c'],
-            'availableDrivers' => $this->conn->query("SELECT COUNT(*) AS c FROM driver WHERE status = 'available'")->fetch_assoc()['c'],
-            'totalDrivers'     => $this->conn->query("SELECT COUNT(*) AS c FROM driver")->fetch_assoc()['c'],
+            // Exclude hidden/inactive accounts so these match the Drivers page.
+            'availableDrivers' => $this->conn->query("SELECT COUNT(*) AS c FROM driver WHERE status = 'available' AND account_status != 'hidden'")->fetch_assoc()['c'],
+            'totalDrivers'     => $this->conn->query("SELECT COUNT(*) AS c FROM driver WHERE account_status != 'hidden'")->fetch_assoc()['c'],
             'revenue'          => $this->conn->query("SELECT SUM(total_amount) AS s FROM `order` WHERE order_status = 'delivered' AND $dateFilter")->fetch_assoc()['s'] ?? 0,
         ];
     }

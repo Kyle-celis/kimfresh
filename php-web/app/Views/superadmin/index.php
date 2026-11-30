@@ -71,7 +71,7 @@
         </div>
         <div class="user-info">
             <span class="user-name"><?php echo htmlspecialchars($_SESSION['admin_name']); ?></span>
-            <a href="/php-web/public/logout" class="logout-btn">Logout</a>
+            <form method="POST" action="/php-web/public/logout" style="margin:0;"><?= csrf_field() ?><button type="submit" class="logout-btn" style="border:0;cursor:pointer;">Logout</button></form>
         </div>
     </div>
 
@@ -85,10 +85,10 @@
         </div>
 
         <?php if(!empty($error_msg)): ?>
-            <div class="alert error"><?php echo $error_msg; ?></div>
+            <div class="alert error"><?php echo htmlspecialchars($error_msg, ENT_QUOTES, 'UTF-8'); ?></div>
         <?php endif; ?>
         <?php if(!empty($success_msg)): ?>
-            <div class="alert success"><?php echo $success_msg; ?></div>
+            <div class="alert success"><?php echo htmlspecialchars($success_msg, ENT_QUOTES, 'UTF-8'); ?></div>
         <?php endif; ?>
 
         <section class="table-section">
@@ -122,7 +122,7 @@
                             </td>
                             <td>
                                 <div class="actions">
-                                    <button class="btn-edit" onclick='openAdminModal(<?php echo json_encode($row); ?>)'>Edit</button>
+                                    <button class="btn-edit" onclick='openAdminModal(<?php echo htmlspecialchars(json_encode($row), ENT_QUOTES, 'UTF-8'); ?>)'>Edit</button>
                                     
                                     <?php if(!$isSuper): ?>
                                         <?php if($isActive): ?>

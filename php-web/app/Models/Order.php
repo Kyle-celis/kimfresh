@@ -19,11 +19,11 @@ class Order extends Model
             $res = $items->get_result();
 
             $upd = $this->conn->prepare("UPDATE product SET stock_quantity = stock_quantity - ? WHERE product_id = ? AND
-             stock_quantity >= ? AND status != 'expired'");
+             stock_quantity >= ?");
             while ($it = $res->fetch_assoc()) {
                 $upd->bind_param("iii", $it['quantity'], $it['product_id'], $it['quantity']);
                 $upd->execute();
-                if ($upd->affected_rows === 0) throw new Exception("Insufficient stock or product is expired.");
+                if ($upd->affected_rows === 0) throw new Exception("Insufficient stock.");
             }
 
             $stmt = $this->conn->prepare("UPDATE `order` SET order_status = 'approved' WHERE order_id = ?");
@@ -37,10 +37,13 @@ class Order extends Model
         }
     }
 
-    public function rejectOrder($order_id)
+    public function rejectOrder($order_id, $reason = null)
     {
-        $stmt = $this->conn->prepare("UPDATE `order` SET order_status = 'rejected' WHERE order_id = ? AND order_status = 'pending'");
-        $stmt->bind_param("i", $order_id);
+        $reason = $reason !== null ? trim((string)$reason) : null;
+        if ($reason === '') $reason = null;
+
+        $stmt = $this->conn->prepare("UPDATE `order` SET order_status = 'rejected', rejection_reason = ? WHERE order_id = ? AND order_status = 'pending'");
+        $stmt->bind_param("si", $reason, $order_id);
         $stmt->execute();
         return $stmt->affected_rows > 0;
     }
@@ -59,10 +62,18 @@ class Order extends Model
         return $counts;
     }
 
-    public function buildFilter($status)
+    public function buildFilter($status, $rangeStart = null, $rangeEnd = null)
     {
-        if ($status === 'all' || $status === '') return "1=1";
-        return "o.order_status = '" . $this->conn->real_escape_string($status) . "'";
+        $where = ($status === 'all' || $status === '')
+            ? "1=1"
+            : "o.order_status = '" . $this->conn->real_escape_string($status) . "'";
+
+        if ($rangeStart && $rangeEnd) {
+            $where .= " AND o.order_date BETWEEN '" . $this->conn->real_escape_string($rangeStart)
+                    . "' AND '" . $this->conn->real_escape_string($rangeEnd) . "'";
+        }
+
+        return $where;
     }
 
     public function count($statusWhere)
@@ -73,7 +84,7 @@ class Order extends Model
     public function getAll($statusWhere, $orderBy, $limit, $offset)
     {
         return $this->conn->query("
-            SELECT o.*, r.name AS retailer_name, r.customer_code,
+            SELECT o.*, COALESCE(r.store_name, r.name) AS retailer_name, r.customer_code,
                    dr.name AS driver_name,
                    (SELECT SUM(quantity) FROM order_item WHERE order_id = o.order_id) AS total_items
             FROM `order` o
@@ -104,7 +115,7 @@ class Order extends Model
     public function getById($order_id)
     {
         $stmt = $this->conn->prepare("
-            SELECT o.*, r.name as retailer_name, r.customer_code, r.address, r.phone
+            SELECT o.*, COALESCE(r.store_name, r.name) as retailer_name, r.customer_code, r.address, r.phone
             FROM `order` o
             LEFT JOIN retailer r ON o.retailer_id = r.retailer_id
             WHERE o.order_id = ?
@@ -135,7 +146,6 @@ class Order extends Model
             JOIN delivery d ON sd.delivery_id = d.delivery_id
             WHERE d.order_id = ?
             ORDER BY sd.reading_timestamp DESC
-            LIMIT 10
         ");
         $stmt->bind_param("i", $order_id);
         $stmt->execute();
@@ -145,7 +155,7 @@ class Order extends Model
     public function getDeliveryProof($order_id)
     {
         $stmt = $this->conn->prepare("
-            SELECT d.proof_photo, d.proof_uploaded_at, d.delivery_status, dr.name AS driver_name
+            SELECT d.delivery_id, d.proof_photo, d.proof_uploaded_at, d.delivery_status, dr.name AS driver_name
             FROM delivery d
             LEFT JOIN driver dr ON d.driver_id = dr.driver_id
             WHERE d.order_id = ?

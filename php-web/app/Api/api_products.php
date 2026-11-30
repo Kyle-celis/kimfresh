@@ -9,6 +9,15 @@ require_once __DIR__ . '/../../config/db.php';
 if (isset($_GET['action']) && $_GET['action'] === 'store_status') {
     $storeRes = $conn->query("SELECT manual_override, open_time, close_time FROM store_settings LIMIT 1");
     $store = $storeRes ? $storeRes->fetch_assoc() : null;
+    if (!$store) {
+        $conn->query("INSERT INTO store_settings (id, open_time, close_time, manual_override) VALUES (1, '08:00:00', '17:00:00', NULL)");
+        $storeRes = $conn->query("SELECT manual_override, open_time, close_time FROM store_settings LIMIT 1");
+        $store = $storeRes ? $storeRes->fetch_assoc() : null;
+    }
+    if ($store) {
+        $store['open_time']  = $store['open_time']  ?? '08:00:00';
+        $store['close_time'] = $store['close_time'] ?? '17:00:00';
+    }
     
     $current_time = date('H:i:s');
     $is_open = false;
@@ -41,7 +50,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'store_status') {
 // ==========================================
 // 2. OTHERWISE, SEND THE PRODUCTS LIST
 // ==========================================
-$sql = "SELECT * FROM product WHERE status != 'expired' AND (expiry_date IS NULL OR expiry_date >= CURDATE())";
+$sql = "SELECT * FROM product WHERE status <> 'deleted'";
 $result = $conn->query($sql);
 
 $products = array();

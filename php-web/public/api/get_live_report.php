@@ -1,12 +1,17 @@
 <?php
-// public/api/get_live_report.php
-header('Content-Type: application/json');
-require_once __DIR__ . '/../../config/db.php';
+// public/api/get_live_report.php — live tracking data for logged-in admins.
+require_once __DIR__ . '/_bootstrap.php';
+require_once __DIR__ . '/../../core/Auth.php';
+
+api_require_method(['GET']);
+kimfresh_start_session();
+if (!kimfresh_admin_session($conn)) {
+    api_fail('Authentication required.', 401);
+}
 
 $order_id = isset($_GET['order_id']) ? (int)$_GET['order_id'] : 0;
 if ($order_id <= 0) {
-    echo json_encode(['success' => false, 'message' => 'Order ID required']);
-    exit;
+    api_fail('Order ID required.', 400);
 }
 
 // 1. Get the latest GPS
@@ -61,7 +66,7 @@ $latest_temp = $latest_row ? (float)$latest_row['temperature'] : null;
 $stmt->close();
 
 // 4. Return JSON
-echo json_encode([
+api_json([
     'success' => true,
     'lat' => $gps ? (float)$gps['lat'] : null,
     'lng' => $gps ? (float)$gps['lng'] : null,

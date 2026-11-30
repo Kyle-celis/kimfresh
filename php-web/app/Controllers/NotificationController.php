@@ -6,8 +6,9 @@ class NotificationController extends Controller
     {
         header('Content-Type: application/json');
 
-        if (!isset($_SESSION['admin_id'])) {
-            $this->json(['count' => 0, 'orders' => []]);
+        require_once __DIR__ . '/../../core/Auth.php';
+        if (kimfresh_admin_session($this->conn) === null) {
+            $this->json(['count' => 0, 'orders' => []], 401);
         }
 
         // 1. Count new pending orders
@@ -36,6 +37,8 @@ class NotificationController extends Controller
                 LIMIT 5
             ");
             while ($row = $query->fetch_assoc()) {
+                // These strings are inserted into HTML by the notification dropdowns.
+                $row['retailer_name'] = htmlspecialchars((string)($row['retailer_name'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
                 $notifications[] = $row;
             }
         }
@@ -52,6 +55,8 @@ class NotificationController extends Controller
                 LIMIT 5
             ");
             while ($row = $query->fetch_assoc()) {
+                $row['action'] = htmlspecialchars((string)($row['action'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+                $row['driver_name'] = htmlspecialchars((string)($row['driver_name'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
                 $notifications[] = $row;
             }
         }

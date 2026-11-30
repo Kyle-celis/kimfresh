@@ -167,7 +167,7 @@
                         </div>
                         <a href="/php-web/public/settings" class="dropdown-item">Settings</a>
                         <a href="/php-web/public/logs" class="dropdown-item">Activity Logs</a>
-                        <a href="/php-web/public/logout" class="dropdown-item" style="color: #C34200;">Logout</a>
+                        <form method="POST" action="/php-web/public/logout" style="margin:0;"><?= csrf_field() ?><button type="submit" class="dropdown-item" style="color:#C34200;background:none;border:0;cursor:pointer;width:100%;text-align:left;">Logout</button></form>
                     </div>
                 </div>
             </header>
@@ -177,7 +177,7 @@
                 <h1>Settings</h1>
 
                 <?php if($msg): ?>
-                    <div class="alert <?php echo $msg_type; ?>" style="max-width: 600px;"><?php echo $msg; ?></div>
+                    <div class="alert <?php echo htmlspecialchars($msg_type, ENT_QUOTES, 'UTF-8'); ?>" style="max-width: 600px;"><?php echo htmlspecialchars($msg, ENT_QUOTES, 'UTF-8'); ?></div>
                 <?php endif; ?>
 
                 <!-- PROFILE SETTINGS -->
@@ -207,11 +207,11 @@
                         <div style="display: flex; gap: 20px; margin-bottom: 20px;">
                             <div style="flex: 1;">
                                 <label>Opening Time</label>
-                                <input type="time" name="open_time" value="<?php echo $store['open_time']; ?>" required>
+                                <input type="time" name="open_time" value="<?php echo htmlspecialchars($store['open_time'] ?? '08:00'); ?>" required>
                             </div>
                             <div style="flex: 1;">
                                 <label>Closing Time</label>
-                                <input type="time" name="close_time" value="<?php echo $store['close_time']; ?>" required>
+                                <input type="time" name="close_time" value="<?php echo htmlspecialchars($store['close_time'] ?? '17:00'); ?>" required>
                             </div>
                         </div>
                         <button type="submit" name="update_schedule">Update Schedule</button>
@@ -239,7 +239,7 @@
         });
 
     let lastNotifCount = 0;
-// ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â°ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¸ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚ÂÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¥ NEW: Built-in browser beep synthesizer
+// NEW: Built-in browser beep synthesizer
 function playBeep() {
     try {
         let context = new (window.AudioContext || window.webkitAudioContext)();
@@ -297,7 +297,7 @@ function playBeep() {
                         badge.textContent = unreadCount;
                         
                     if (unreadCount > lastNotifCount) {
-                        playBeep(); // ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â°ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¸ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¹Ã…â€œÃƒÆ’Ã¢â‚¬Â¹ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â  Call our new beep function
+                        playBeep(); // Call our new beep function
                     }
                     } else {
                         badge.style.display = 'none';
@@ -320,7 +320,7 @@ function playBeep() {
                                     <div class="notif-icon">#${item.order_id}</div>
                                     <div class="notif-content">
                                         <p><strong>${item.retailer_name}</strong> placed a new order.</p>
-                                        <span class="notif-time">${timeAgo} &middot; ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â±${Number(item.total_amount).toFixed(2)}</span>
+                                        <span class="notif-time">${timeAgo} &middot; &#8369;${Number(item.total_amount).toFixed(2)}</span>
                                     </div>
                                 </a>
                             `;
@@ -343,7 +343,7 @@ function playBeep() {
             .catch(err => console.error('Error fetching notifications:', err));
     }
 
-    // ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â°ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¸ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚ÂÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¥ NEW FUNCTION: Marks only the clicked item as read
+    // NEW FUNCTION: Marks only the clicked item as read
     function markAsRead(itemId) {
         let readIds = JSON.parse(localStorage.getItem('readNotifIds') || '[]');
         if (!readIds.includes(itemId)) {

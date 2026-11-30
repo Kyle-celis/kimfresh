@@ -323,7 +323,7 @@ if ($activeDeliveries && $activeDeliveries->num_rows > 0) { while ($r = $activeD
                         </div>
                         <a href="/php-web/public/settings" class="dropdown-item">Settings</a>
                         <a href="/php-web/public/logs" class="dropdown-item">Activity Logs</a>
-                        <a href="/php-web/public/logout" class="dropdown-item" style="color: #C34200;">Logout</a>
+                        <form method="POST" action="/php-web/public/logout" style="margin:0;"><?= csrf_field() ?><button type="submit" class="dropdown-item" style="color:#C34200;background:none;border:0;cursor:pointer;width:100%;text-align:left;">Logout</button></form>
                     </div>
                 </div>
 
@@ -406,7 +406,7 @@ if ($activeDeliveries && $activeDeliveries->num_rows > 0) { while ($r = $activeD
                         <?php if (count($stockRows) > 0): ?>
                         <table class="inv-table">
                             <thead>
-                                <tr><th>Product</th><th>Current Stock</th><th>Status</th><th>Reorder Level</th></tr>
+                                <tr><th>Product</th><th>Current Stock</th><th>Status</th><th>Low Stock Threshold</th></tr>
                             </thead>
                             <tbody>
                                 <?php foreach (array_slice($stockRows, 0, 4) as $p): $out = $p['stock_quantity'] <= 0; ?>
@@ -437,7 +437,7 @@ if ($activeDeliveries && $activeDeliveries->num_rows > 0) { while ($r = $activeD
                                     </div>
                                 </div>
                                 <!-- REORDER TAG IS NOW HERE IN THE MIDDLE -->
-                                <span class="tag reorder">Reorder at <?= (int)$p['reorder_level'] ?></span>
+                                <span class="tag reorder">Low Stock Threshold at <?= (int)$p['reorder_level'] ?></span>
                                 <div class="alert-tags">
                                     <span class="tag <?= $out ? 'out' : 'low' ?>"><?= $out ? 'Out of Stock' : 'Low Stock' ?></span>
                                 </div>

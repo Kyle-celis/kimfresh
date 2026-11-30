@@ -1,38 +1,70 @@
 <?php
-header('Content-Type: application/json');
-header('Access-Control-Allow-Origin: *');
-require_once __DIR__ . '/../../config/db.php';
+// public/api/reset_password.php — complete a password reset with a valid OTP.
+require_once __DIR__ . '/_bootstrap.php';
 
-$data = json_decode(file_get_contents("php://input"), true);
-$email = $data['email'] ?? '';
-$otp = $data['otp'] ?? '';
-$new_password = $data['new_password'] ?? '';
+api_require_method(['POST']);
+kimfresh_rate_limit_or_fail($conn, 'api_reset', 15, 900);
 
-if (empty($email) || empty($otp) || empty($new_password)) {
-    echo json_encode(["success" => false, "message" => "All fields are required"]);
-    exit;
+$data = kimfresh_json_body();
+$email = kimfresh_email($data['email'] ?? '');
+$otp = preg_replace('/\D/', '', (string)($data['otp'] ?? '')) ?? '';
+$newPassword = is_string($data['new_password'] ?? null) ? $data['new_password'] : '';
+$role = strtolower(kimfresh_text($data['role'] ?? '', 20));
+
+if ($email === '' || $otp === '' || $newPassword === '') {
+    api_fail('Email, OTP and new password are required.');
+}
+if (!kimfresh_valid_password($newPassword)) {
+    api_fail('Password must be 8-72 characters and include at least one letter and one number.');
 }
 
-// 1. Find driver and check if OTP matches and is not expired
-$stmt = $conn->prepare("SELECT driver_id FROM driver WHERE email = ? AND reset_otp = ? AND reset_otp_expires > NOW()");
-$stmt->bind_param("ss", $email, $otp);
-$stmt->execute();
-$result = $stmt->get_result();
+$account = null;
 
-if ($row = $result->fetch_assoc()) {
-    // 2. Hash the new password
-    $new_hash = password_hash($new_password, PASSWORD_DEFAULT);
-    
-    // 3. Update the password and clear the OTP
-    $update = $conn->prepare("UPDATE driver SET password_hash = ?, reset_otp = NULL, reset_otp_expires = NULL WHERE driver_id = ?");
-    $update->bind_param("si", $new_hash, $row['driver_id']);
-    
-    if ($update->execute()) {
-        echo json_encode(["success" => true, "message" => "Password reset successfully"]);
-    } else {
-        echo json_encode(["success" => false, "message" => "Failed to update password"]);
+if ($role === '' || $role === 'driver') {
+    $stmt = $conn->prepare("SELECT driver_id, reset_otp, reset_otp_expires FROM driver WHERE email = ? LIMIT 1");
+    $stmt->bind_param('s', $email);
+    $stmt->execute();
+    if ($row = $stmt->get_result()->fetch_assoc()) {
+        $account = ['table' => 'driver', 'id_column' => 'driver_id', 'id' => (int)$row['driver_id'], 'row' => $row];
     }
-} else {
-    echo json_encode(["success" => false, "message" => "Invalid or expired OTP"]);
+    $stmt->close();
 }
-?>
+
+if (!$account && ($role === '' || $role === 'retailer')) {
+    $stmt = $conn->prepare("SELECT retailer_id, reset_otp, reset_otp_expires FROM retailer WHERE email = ? LIMIT 1");
+    $stmt->bind_param('s', $email);
+    $stmt->execute();
+    if ($row = $stmt->get_result()->fetch_assoc()) {
+        $account = ['table' => 'retailer', 'id_column' => 'retailer_id', 'id' => (int)$row['retailer_id'], 'row' => $row];
+    }
+    $stmt->close();
+}
+
+if (!$account) {
+    api_fail('Invalid or expired OTP.', 400);
+}
+
+$row = $account['row'];
+$expired = empty($row['reset_otp_expires']) || strtotime($row['reset_otp_expires']) < time();
+if ($expired || !kimfresh_otp_matches($row['reset_otp'] ?? null, $otp)) {
+    api_fail('Invalid or expired OTP.', 400);
+}
+
+$newHash = password_hash($newPassword, PASSWORD_DEFAULT);
+$sql = "UPDATE {$account['table']}
+        SET password_hash = ?, reset_otp = NULL, reset_otp_expires = NULL, otp_code = NULL, otp_expires_at = NULL
+        WHERE {$account['id_column']} = ?";
+$update = $conn->prepare($sql);
+$update->bind_param('si', $newHash, $account['id']);
+$update->execute();
+$ok = $update->affected_rows > 0;
+$update->close();
+
+if (!$ok) {
+    api_fail('Failed to update password.', 500);
+}
+
+// Password changes invalidate every existing mobile session for that account.
+ApiAuth::revokeAllFor($conn, $account['table'] === 'driver' ? 'driver' : 'retailer', $account['id']);
+
+api_json(['success' => true, 'message' => 'Password reset successfully. Please log in again.']);

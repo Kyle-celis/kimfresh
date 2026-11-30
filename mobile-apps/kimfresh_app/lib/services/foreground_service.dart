@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:geolocator/geolocator.dart';
 import 'gps_queue.dart';
+import 'api.dart';
 
 class ForegroundService {
   static bool _initialized = false;
@@ -64,7 +65,10 @@ class ForegroundService {
 
   /// Tell the service which order to track (or 0 to stop GPS pings).
   static void setActiveOrder(int orderId) {
-    FlutterForegroundTask.sendDataToTask({'active_order_id': orderId});
+    FlutterForegroundTask.sendDataToTask({
+      'active_order_id': orderId,
+      'auth_token': ApiService.token,
+    });
   }
 
   // 👇 ADDED THESE TWO FUNCTIONS 👇
@@ -124,6 +128,7 @@ void startCallback() {
 class MyTaskHandler extends TaskHandler {
   final GpsQueue _queue = GpsQueue();
   int _activeOrderId = 0;
+  String? _authToken;
   bool _sendingGps = false;
   bool _started = false;
 
@@ -132,6 +137,7 @@ class MyTaskHandler extends TaskHandler {
     _started = true;
     try {
       await _queue.init();
+      _queue.authToken = _authToken;
       debugPrint('FG onStart: queue init success');
     } catch (e, st) {
       debugPrint('FG onStart: queue init FAILED $e\n$st');
@@ -195,12 +201,19 @@ class MyTaskHandler extends TaskHandler {
 
   @override
   void onReceiveData(Object data) {
-    if (data is Map && data.containsKey('active_order_id')) {
-      final id = data['active_order_id'];
-      _activeOrderId = id is int
-          ? id
-          : int.tryParse(id?.toString() ?? '0') ?? 0;
-      debugPrint('FG handler: active_order_id = $_activeOrderId');
+    if (data is Map) {
+      if (data.containsKey('active_order_id')) {
+        final id = data['active_order_id'];
+        _activeOrderId = id is int
+            ? id
+            : int.tryParse(id?.toString() ?? '0') ?? 0;
+        debugPrint('FG handler: active_order_id = $_activeOrderId');
+      }
+      if (data.containsKey('auth_token')) {
+        final token = data['auth_token']?.toString();
+        _authToken = token == null || token.isEmpty ? null : token;
+        _queue.authToken = _authToken;
+      }
     }
   }
 

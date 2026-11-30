@@ -1,6 +1,27 @@
+# Public web root.
+Options -Indexes
+
 <IfModule mod_rewrite.c>
     RewriteEngine On
+    # Apache strips Authorization by default; preserve it for bearer-token APIs.
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteRule ^(.*)$ index.php [QSA,L]
 </IfModule>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "geolocation=(self), camera=(self), microphone=()"
+</IfModule>
+
+# Block backup files, environment files, database dumps and archives.
+<FilesMatch "(^\.|\.(env|ini|log|sql|bak|old|orig|swp|zip|pem|key)$)">
+    Require all denied
+</FilesMatch>
+
+<Files "hash.php">
+    Require all denied
+</Files>

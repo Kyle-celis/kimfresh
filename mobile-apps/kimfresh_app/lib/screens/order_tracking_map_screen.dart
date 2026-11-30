@@ -1,8 +1,6 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import '../services/api.dart';
 import '../theme/colors.dart';
@@ -35,9 +33,6 @@ class _OrderTrackingMapScreenState extends State<OrderTrackingMapScreen> {
   final MapController _mapController = MapController();
   final Distance _distance = const Distance();
   final DraggableScrollableController _sheetController = DraggableScrollableController();
-
-  final String _orsApiKey =
-      'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjgzMTc3NzM5ZGYxYTQ2NzdhZTI1NTBlNmJkNmQ1ODJmIiwiaCI6Im11cm11cjY0In0=';
 
   LatLng? _dest;
   LatLng? _driverLocation;
@@ -134,34 +129,28 @@ class _OrderTrackingMapScreenState extends State<OrderTrackingMapScreen> {
       _isFetching = false; // ALWAYS reset the flag, even on error
     }
   }
-  // ── FETCH REAL ROAD ROUTE ──
   Future<void> _fetchRoadRoute(LatLng driver, LatLng store) async {
     try {
-      final url = 'https://api.heigit.org/openrouteservice/v2/directions/driving-car'
-          '?api_key=$_orsApiKey'
-          '&start=${driver.longitude},${driver.latitude}'
-          '&end=${store.longitude},${store.latitude}';
+      final route = await ApiService.getRoadRoute(
+        driver.latitude,
+        driver.longitude,
+        store.latitude,
+        store.longitude,
+      );
+      final raw = route['coordinates'];
+      if (raw is! List) return;
 
-      final response = await http.get(Uri.parse(url));
+      final points = raw
+          .whereType<Map<String, double>>()
+          .map((p) => LatLng(p['lat']!, p['lng']!))
+          .toList();
+      if (points.isEmpty || !mounted) return;
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final List<dynamic> coords = data['features'][0]['geometry']['coordinates'];
-
-        final points = coords
-            .map((c) => LatLng(c[1].toDouble(), c[0].toDouble()))
-            .toList();
-
-        if (mounted) {
-          setState(() {
-            _routePoints = points;
-          });
-        }
-      } else {
-        debugPrint('ORS Error: ${response.statusCode} - ${response.body}');
-      }
+      setState(() {
+        _routePoints = points;
+      });
     } catch (e) {
-      debugPrint('ORS Route Error: $e');
+      debugPrint('Route error: $e');
     }
   }
 

@@ -1,49 +1,98 @@
 <?php
-header('Content-Type: application/json');
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: POST');
+// public/api/driver_status.php — update the authenticated driver's availability
+// and, optionally, the order preference they set for themselves.
+require_once __DIR__ . '/_bootstrap.php';
 
-require_once __DIR__ . '/../../config/db.php';
+api_require_method(['POST']);
+$auth = ApiAuth::require($conn, 'driver');
+$driverId = (int)$auth['id'];
 
-// Get JSON input from the mobile app
-$data = json_decode(file_get_contents('php://input'), true);
+$data = kimfresh_json_body();
+$status = isset($data['status']) ? (string)$data['status'] : '';
+$preference = isset($data['order_preference']) ? (string)$data['order_preference'] : '';
 
-if (!isset($data['driver_id']) || !isset($data['status'])) {
-    echo json_encode(['success' => false, 'message' => 'Missing driver_id or status']);
-    exit;
+if ($status === '' && $preference === '') {
+    api_fail('Nothing to update.');
 }
 
-$driver_id = (int)$data['driver_id'];
-$status    = $data['status']; // 'available' or 'offline'
-
-// Security: Only allow 'available' or 'offline'
-if (!in_array($status, ['available', 'offline'])) {
-    echo json_encode(['success' => false, 'message' => 'Invalid status']);
-    exit;
+if ($status !== '' && !in_array($status, ['available', 'offline'], true)) {
+    api_fail('Invalid status.');
 }
 
-// Check if the driver is approved by the admin
-$check = $conn->prepare("SELECT account_status FROM driver WHERE driver_id = ?");
-$check->bind_param("i", $driver_id);
-$check->execute();
-$res = $check->get_result()->fetch_assoc();
-
-if (!$res || $res['account_status'] !== 'approved') {
-    echo json_encode(['success' => false, 'message' => 'Account is not approved or suspended']);
-    exit;
+// 'solo' = one order per trip; 'both' = open to grouped (multi-stop) trips too.
+if ($preference !== '' && !in_array($preference, ['solo', 'both'], true)) {
+    api_fail('Invalid order preference.');
 }
 
-// Update the status
-$stmt = $conn->prepare("UPDATE driver SET status = ? WHERE driver_id = ?");
-$stmt->bind_param("si", $status, $driver_id);
-
-if ($stmt->execute()) {
-    // If they went online, check if there are orders waiting for them!
-    if ($status === 'available') {
-require_once __DIR__ . '/../../config/db.php';
-        assignWaitingOrders($conn);
+// A driver holding an order they have not accepted yet can't just flip
+// themselves back to 'available' — that would let dispatch double-book them.
+if ($status === 'available') {
+    $pending = $conn->prepare("SELECT COUNT(*) AS c FROM delivery WHERE driver_id = ? AND delivery_status = 'assigned'");
+    $pending->bind_param('i', $driverId);
+    $pending->execute();
+    $hasPending = (int)($pending->get_result()->fetch_assoc()['c'] ?? 0);
+    $pending->close();
+    if ($hasPending > 0) {
+        api_fail('Accept your assigned order first.', 409);
     }
-    echo json_encode(['success' => true, 'message' => "Status updated to $status"]);
-} else {
-    echo json_encode(['success' => false, 'message' => 'Database error']);
 }
+
+if ($status !== '') {
+    $stmt = $conn->prepare("
+        UPDATE driver
+        SET online_since = CASE
+                WHEN ? = 'available' THEN
+                    CASE WHEN status <> 'available' THEN NOW()
+                         ELSE COALESCE(online_since, NOW()) END
+                ELSE NULL
+            END,
+            status = ?
+        WHERE driver_id = ? AND account_status = 'approved'
+    ");
+    $stmt->bind_param('ssi', $status, $status, $driverId);
+    $stmt->execute();
+    $updated = $stmt->affected_rows;
+    $stmt->close();
+
+    // MySQL reports 0 affected rows when the driver is already in the requested
+    // state. That is a successful no-op, not a failure.
+    if ($updated < 1) {
+        $verify = $conn->prepare("SELECT status FROM driver WHERE driver_id = ? AND account_status = 'approved' LIMIT 1");
+        $verify->bind_param('i', $driverId);
+        $verify->execute();
+        $current = $verify->get_result()->fetch_assoc();
+        $verify->close();
+        if (!$current) {
+            api_fail('Unable to update availability.', 403);
+        }
+    }
+}
+
+if ($preference !== '') {
+    $stmt = $conn->prepare("UPDATE driver SET order_preference = ? WHERE driver_id = ? AND account_status = 'approved'");
+    $stmt->bind_param('si', $preference, $driverId);
+    $stmt->execute();
+    $updated = $stmt->affected_rows;
+    $stmt->close();
+
+    if ($updated < 1) {
+        $verify = $conn->prepare("SELECT order_preference FROM driver WHERE driver_id = ? AND account_status = 'approved' LIMIT 1");
+        $verify->bind_param('i', $driverId);
+        $verify->execute();
+        $current = $verify->get_result()->fetch_assoc();
+        $verify->close();
+        if (!$current) {
+            api_fail('Unable to update order preference.', 403);
+        }
+    }
+}
+
+if ($status === 'available') {
+    assignWaitingOrders($conn);
+}
+
+$message = $preference !== '' && $status === ''
+    ? 'Order preference updated'
+    : 'Status updated to ' . $status;
+
+api_json(['success' => true, 'message' => $message]);

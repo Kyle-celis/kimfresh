@@ -15,11 +15,7 @@ class RetryQueue {
   Timer? _backoffTimer;
   int _consecutiveFailures = 0;
 
-  RetryQueue({
-    required this.name,
-    required this.send,
-    this.maxAttempts = 10,
-  });
+  RetryQueue({required this.name, required this.send, this.maxAttempts = 10});
 
   String get _prefKey => 'retry_queue_$name';
   int get pendingCount => _items.length;
@@ -55,6 +51,27 @@ class RetryQueue {
     unawaited(flush());
   }
 
+  /// Adds a batch with one persistence write. Used when a BLE reconnect
+  /// delivers many stored readings at once.
+  Future<void> enqueueAll(List<Map<String, dynamic>> items) async {
+    var changed = false;
+    for (final item in items) {
+      final key = item['dedup_key']?.toString();
+      if (key != null && _items.any((e) => e['dedup_key'] == key)) {
+        continue;
+      }
+      _items.add({
+        ...item,
+        'attempts': 0,
+        'queued_at': DateTime.now().toIso8601String(),
+      });
+      changed = true;
+    }
+    if (!changed) return;
+    await _persist();
+    unawaited(flush());
+  }
+
   Future<void> flush() async {
     if (_flushing || _items.isEmpty) return;
     _flushing = true;
@@ -71,7 +88,9 @@ class RetryQueue {
           } else {
             item['attempts'] = ((item['attempts'] as int?) ?? 0) + 1;
             if ((item['attempts'] as int) >= maxAttempts) {
-              debugPrint('RetryQueue[$name] dropping after $maxAttempts attempts: $item');
+              debugPrint(
+                'RetryQueue[$name] dropping after $maxAttempts attempts: $item',
+              );
               succeeded.add(item);
             }
           }
@@ -86,8 +105,12 @@ class RetryQueue {
 
       if (_items.isNotEmpty) {
         _consecutiveFailures++;
-        final backoff = Duration(seconds: (5 * _consecutiveFailures).clamp(5, 60));
-        debugPrint('RetryQueue[$name] ${_items.length} remain, retry in ${backoff.inSeconds}s');
+        final backoff = Duration(
+          seconds: (5 * _consecutiveFailures).clamp(5, 60),
+        );
+        debugPrint(
+          'RetryQueue[$name] ${_items.length} remain, retry in ${backoff.inSeconds}s',
+        );
         _backoffTimer?.cancel();
         _backoffTimer = Timer(backoff, flush);
       } else {

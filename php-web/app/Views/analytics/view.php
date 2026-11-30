@@ -154,7 +154,6 @@ $avgTemp = !empty($temps) ? round(array_sum($temps) / count($temps), 1) : 0;
         let driverMarker = null;
         let storeMarker = null;
         let routeLine = null;
-        const ORS_API_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjgzMTc3NzM5ZGYxYTQ2NzdhZTI1NTBlNmJkNmQ1ODJmIiwiaCI6Im11cm11cjY0In0=';
         const orderId = <?= $order_id ?>;
 
         const retailerLat = <?= $order['retailer_lat'] ?? 0 ?>;
@@ -174,12 +173,13 @@ $avgTemp = !empty($temps) ? round(array_sum($temps) / count($temps), 1) : 0;
         // 5. Draw Route
         async function fetchRoute(startLat, startLng) {
             if (startLat === 0 || retailerLat === 0) return;
-            const url = `https://api.heigit.org/openrouteservice/v2/directions/driving-car?api_key=${ORS_API_KEY}&start=${startLng},${startLat}&end=${retailerLng},${retailerLat}`;
-            
+            const url = `/php-web/public/api/route.php?start_lat=${startLat}&start_lng=${startLng}&end_lat=${retailerLat}&end_lng=${retailerLng}`;
+
             try {
-                const response = await fetch(url);
+                const response = await fetch(url, { credentials: 'same-origin' });
                 const data = await response.json();
-                const coords = data.features[0].geometry.coordinates;
+                const coords = data.coordinates;
+                if (!Array.isArray(coords)) throw new Error(data.message || 'No route');
                 const latLngs = coords.map(c => [c[1], c[0]]);
                 
                 if (routeLine) map.removeLayer(routeLine);

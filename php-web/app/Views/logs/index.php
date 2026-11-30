@@ -236,7 +236,7 @@
                         </div>
                         <a href="/php-web/public/settings" class="dropdown-item">Settings</a>
                         <a href="/php-web/public/logs" class="dropdown-item">Activity Logs</a>
-                        <a href="/php-web/public/logout" class="dropdown-item" style="color: #C34200;">Logout</a>
+                        <form method="POST" action="/php-web/public/logout" style="margin:0;"><?= csrf_field() ?><button type="submit" class="dropdown-item" style="color:#C34200;background:none;border:0;cursor:pointer;width:100%;text-align:left;">Logout</button></form>
                     </div>
                 </div>
             </header>
@@ -342,7 +342,7 @@
         // REAL-TIME NOTIFICATIONS & DROPDOWN (MARK AS READ)
         // =========================================
      let lastNotifCount = 0;
-    // ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â°ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¸ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚ÂÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¥ NEW: Built-in browser beep synthesizer
+    // NEW: Built-in browser beep synthesizer
 function playBeep() {
     try {
         let context = new (window.AudioContext || window.webkitAudioContext)();
@@ -400,7 +400,7 @@ function playBeep() {
                         badge.textContent = unreadCount;
                         
 if (unreadCount > lastNotifCount) {
-    playBeep(); // ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â°ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¸ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¹Ã…â€œÃƒÆ’Ã¢â‚¬Â¹ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â  Call our new beep function
+    playBeep(); // Call our new beep function
 }
                     } else {
                         badge.style.display = 'none';
@@ -423,7 +423,7 @@ if (unreadCount > lastNotifCount) {
                                     <div class="notif-icon">#${item.order_id}</div>
                                     <div class="notif-content">
                                         <p><strong>${item.retailer_name}</strong> placed a new order.</p>
-                                        <span class="notif-time">${timeAgo} &middot; ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â±${Number(item.total_amount).toFixed(2)}</span>
+                                        <span class="notif-time">${timeAgo} &middot; &#8369;${Number(item.total_amount).toFixed(2)}</span>
                                     </div>
                                 </a>
                             `;
@@ -446,7 +446,7 @@ if (unreadCount > lastNotifCount) {
             .catch(err => console.error('Error fetching notifications:', err));
     }
 
-    // ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â°ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¸ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚ÂÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¥ NEW FUNCTION: Marks only the clicked item as read
+    // NEW FUNCTION: Marks only the clicked item as read
     function markAsRead(itemId) {
         let readIds = JSON.parse(localStorage.getItem('readNotifIds') || '[]');
         if (!readIds.includes(itemId)) {
@@ -566,100 +566,6 @@ if (unreadCount > lastNotifCount) {
             sessionStorage.setItem('scrollPos', window.scrollY);
         }
     });
-        
-        // Close all when clicking outside
-        document.addEventListener('click', function(event) {
-            const menu = document.getElementById('profileMenu');
-            if (menu && !menu.contains(event.target)) {
-                const prof = document.getElementById('profileDropdown');
-                if (prof) prof.classList.remove('show');
-            }
-            const c = document.getElementById('notifContainer');
-            if (c && !c.contains(event.target)) {
-                const d = document.getElementById('notifDropdown');
-                if (d) d.classList.remove('show');
-            }
-            if (!event.target.closest('.menu-wrap')) {
-                document.querySelectorAll('.pop').forEach(p => p.classList.remove('show'));
-            }
-        });
-    </script>
-<!-- NOTIFICATIONS SCRIPT -->
-<script>
-    let lastNotifCount = 0;
-    function playBeep() {
-        try {
-            let context = new (window.AudioContext || window.webkitAudioContext)();
-            let osc = context.createOscillator();
-            osc.type = 'sine';
-            osc.frequency.value = 800;
-            osc.connect(context.destination);
-            osc.start();
-            osc.stop(context.currentTime + 0.15);
-        } catch (e) {}
-    }
-    function toggleNotifications(event) {
-            event.stopPropagation();
-            const prof = document.getElementById('profileDropdown');
-            if (prof) prof.classList.remove('show');
-            document.querySelectorAll('.pop').forEach(p => p.classList.remove('show'));
-            const notif = document.getElementById('notifDropdown');
-            if (notif) notif.classList.toggle('show');
-        }
-    document.addEventListener('click', function(event) {
-        const container = document.getElementById('notifContainer');
-        const dropdown = document.getElementById('notifDropdown');
-        if (container && !container.contains(event.target)) {
-            if(dropdown) dropdown.classList.remove('show');
-        }
-    });
-    function checkNotifications() {
-        fetch('/php-web/public/notifications', { credentials: 'same-origin' })
-            .then(response => response.json())
-            .then(data => {
-                const badge = document.getElementById('notif-badge');
-                const list = document.getElementById('notifList');
-                if (badge && list) {
-                    let readIds = JSON.parse(localStorage.getItem('readNotifIds') || '[]');
-                    let unreadCount = 0;
-                    data.orders.forEach(item => {
-                        const itemId = item.type === 'order' ? 'order-' + item.order_id : 'log-' + item.log_id;
-                        if (!readIds.includes(itemId)) unreadCount++;
-                    });
-                    if (unreadCount > 0) {
-                        badge.style.display = 'flex';
-                        badge.textContent = unreadCount;
-                        if (unreadCount > lastNotifCount) playBeep();
-                    } else {
-                        badge.style.display = 'none';
-                    }
-                    lastNotifCount = unreadCount;
-                    list.innerHTML = '';
-                    data.orders.forEach(item => {
-                        const date = new Date(item.type === 'order' ? item.order_date : item.timestamp);
-                        const timeAgo = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-                        const itemId = item.type === 'order' ? 'order-' + item.order_id : 'log-' + item.log_id;
-                        const isRead = readIds.includes(itemId);
-                        const readStyle = isRead ? 'opacity: 0.6;' : '';
-                        if (item.type === 'order') {
-                            list.innerHTML += `<a href="/php-web/public/orders/view?id=${item.order_id}" class="notif-item" style="${readStyle}" data-notif-id="${itemId}" onclick="markAsRead('${itemId}')"><div class="notif-icon">#${item.order_id}</div><div class="notif-content"><p><strong>${item.retailer_name}</strong> placed a new order.</p><span class="notif-time">${timeAgo} &middot; &#8369;${Number(item.total_amount).toFixed(2)}</span></div></a>`;
-                        } else {
-                            list.innerHTML += `<a href="/php-web/public/drivers?search=${encodeURIComponent(item.driver_name)}" class="notif-item" style="${readStyle}" data-notif-id="${itemId}" onclick="markAsRead('${itemId}')"><div class="notif-icon" style="background: #15803d; border-radius: 50%;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></div><div class="notif-content"><p>${item.action}</p><span class="notif-time">${timeAgo} &middot; Click to view driver</span></div></a>`;
-                        }
-                    });
-                }
-            })
-            .catch(err => console.error('Error fetching notifications:', err));
-    }
-    function markAsRead(itemId) {
-        let readIds = JSON.parse(localStorage.getItem('readNotifIds') || '[]');
-        if (!readIds.includes(itemId)) {
-            readIds.push(itemId);
-            localStorage.setItem('readNotifIds', JSON.stringify(readIds));
-        }
-    }
-    checkNotifications();
-    setInterval(checkNotifications, 15000);
         
         // Close all when clicking outside
         document.addEventListener('click', function(event) {

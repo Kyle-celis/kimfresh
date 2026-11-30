@@ -62,8 +62,14 @@ class _LoginScreenState extends State<LoginScreen> {
     if (result != null && result['success'] == true) {
       _navigateToHome(result);
     } else if (result != null && result['require_otp'] == true) {
-      final userId = result['driver_id'] ?? result['user_id'];
-      _showOTPDialog(userId, email, password);
+      final rawId =
+          result['driver_id'] ?? result['retailer_id'] ?? result['user_id'];
+      final userId = int.tryParse(rawId?.toString() ?? '') ?? 0;
+      if (userId <= 0) {
+        setState(() => message = result['message'] ?? 'Could not start verification.');
+      } else {
+        _showOTPDialog(userId, email, password);
+      }
     } else {
       setState(() => message = result?['message'] ?? 'Login failed');
     }
@@ -349,29 +355,14 @@ class _LoginScreenState extends State<LoginScreen> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             // ── Elevated Logo Presentation (Matched) ──
+                            // ── Clean Logo Presentation ──
                             _EntranceAnimation(
                               delay: 0,
                               child: Center(
-                                child: Container(
-                                  padding: const EdgeInsets.all(20),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    shape: BoxShape.circle,
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: AppColors.burgundy.withOpacity(0.15),
-                                        blurRadius: 40,
-                                        spreadRadius: 10,
-                                        offset: const Offset(0, 10),
-                                      ),
-                                    ],
-                                  ),
-                                  child: Image.asset(
-                                    'assets/logo.png',
-                                    height: 70, // Slightly smaller to fit login screen
-                                    fit: BoxFit.contain,
-                                    color: AppColors.textPrimary,
-                                  ),
+                                child: Image.asset(
+                                  'assets/logo.png',
+                                  height: 75,
+                                  fit: BoxFit.contain,
                                 ),
                               ),
                             ),
@@ -398,7 +389,6 @@ class _LoginScreenState extends State<LoginScreen> {
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(
                                       fontSize: 15,
-                                      color: AppColors.textSecondary,
                                       fontWeight: FontWeight.w500,
                                     ),
                                   ),
@@ -517,7 +507,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     HapticFeedback.lightImpact();
                                     Navigator.push(
                                       context,
-                                      MaterialPageRoute(builder: (_) =>  ForgotPasswordScreen()),
+                                      MaterialPageRoute(builder: (_) => ForgotPasswordScreen(role: widget.role)),
                                     );
                                   },
                                   style: TextButton.styleFrom(

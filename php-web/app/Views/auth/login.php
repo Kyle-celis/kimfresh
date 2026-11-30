@@ -168,7 +168,6 @@
     .login-left { background-color: #C34200 !important; background-image: none !important; }
 </style>
 </head>
-</head>
 <body>
 
     <div class="login-container">
@@ -184,14 +183,15 @@
             <h2>Admin Login</h2>
             <p class="subtitle">Enter your credentials to access the admin dashboard.</p>
 
-            <?php if (isset($error) && $error): ?>
+            <?php if (!empty($loginError)): ?>
                 <div class="alert-error">
-                    <?= htmlspecialchars($error) ?>
+                    <?= htmlspecialchars($loginError) ?>
                 </div>
             <?php endif; ?>
 
             <form method="POST" action="/php-web/public/login">
                 <?= csrf_field() ?>
+                <input type="hidden" name="role" value="<?= htmlspecialchars($role ?? 'admin') ?>">
                 
                 <div class="form-group">
                     <label>Email Address</label>
@@ -205,7 +205,7 @@
 
                 <button type="submit" class="btn-login">Sign In</button>
 
-                <a href="/php-web/public/" class="back-link">&larr; Back to role selection</a>
+                <a href="/php-web/public/welcome" class="back-link">&larr; Back to role selection</a>
             </form>
         </div>
     </div>
