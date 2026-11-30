@@ -4,6 +4,13 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import '../services/api.dart';
+
+// Default local tile server for on-device dev testing.
+// Override via --dart-define=OSM_TILE_SERVER='https://your-tile-server/{z}/{x}/{y}.png'
+const String _osmTileServer = String.fromEnvironment(
+  'OSM_TILE_SERVER',
+  defaultValue: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+);
 import '../services/foreground_service.dart';
 import '../theme/app_theme.dart';
 
@@ -239,7 +246,7 @@ class _DriverMapScreenState extends State<DriverMapScreen> {
       ),
       children: [
         TileLayer(
-          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          urlTemplate: _osmTileServer,
           userAgentPackageName: 'com.kimfresh.driver_app',
         ),
         if (_routePoints.isNotEmpty)

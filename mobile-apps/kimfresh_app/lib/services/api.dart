@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
-const String API = 'https://kimfresh.shop/php-web/public/api';
-const String PHP_API = 'https://kimfresh.shop/php-web/public';
+const String API = String.fromEnvironment('KIMFRESH_API', defaultValue: 'http://10.0.0.2/php-web/public/api');
+const String PHP_API = String.fromEnvironment('KIMFRESH_PHP_API', defaultValue: 'http://10.0.0.2/php-web/public');
 
 class ApiService {
   static const Duration _timeout = Duration(seconds: 15);

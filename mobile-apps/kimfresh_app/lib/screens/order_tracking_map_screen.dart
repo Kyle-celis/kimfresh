@@ -5,6 +5,13 @@ import 'package:latlong2/latlong.dart';
 import '../services/api.dart';
 import '../theme/colors.dart';
 
+// Default local tile server for on-device dev testing.
+// Override via --dart-define=OSM_TILE_SERVER='https://your-tile-server/{z}/{x}/{y}.png'
+const String _osmTileServer = String.fromEnvironment(
+  'OSM_TILE_SERVER',
+  defaultValue: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+);
+
 class OrderTrackingMapScreen extends StatefulWidget {
   final int orderId;
   final String orderStatus;
@@ -234,7 +241,7 @@ class _OrderTrackingMapScreenState extends State<OrderTrackingMapScreen> {
       ),
       children: [
         TileLayer(
-          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          urlTemplate: _osmTileServer,
           userAgentPackageName: 'com.kimfresh.retailer_app',
         ),
         if (_driverLocation != null)
