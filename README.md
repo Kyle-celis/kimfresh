@@ -1,243 +1,274 @@
-# 🥬 KimFresh
+# KimFresh Order Management System
 
-## A story about kimchi, cold chain, and the long road to the customer
+KimFresh is a system for taking orders, delivering them, and keeping proof of
+what happened during the delivery. It is aimed at businesses that deliver
+perishable products and need to know the order arrived, who carried it, and
+whether it stayed in the right conditions the whole way.
 
-A jar of kimchi does not care that it is late.
+It has three parts that work together:
 
-It cares that the back of the delivery van is warm. It cares that the sensor
-stopped reporting halfway through the trip. It cares that the driver marked the
-order delivered without a photograph. KimFresh exists because those small
-failures are how good food becomes wasted food.
+1. **A website back office** where staff can see and manage orders, drivers,
+   products, deliveries, logs, and reports.
+2. **A mobile app** used by retailers to place and track orders, and by drivers
+   to receive deliveries, update their status, send their location, upload proof,
+   and record temperature from a Bluetooth sensor.
+3. **A small device program** for an ESP32 board that reads a temperature sensor,
+   shows the reading on a small screen, and sends the reading to the mobile app
+   over Bluetooth during a delivery.
 
-This repository is the story of one order — and the machinery that keeps that
-order honest from the retailer's first tap to the driver's final photo.
+All three parts share the same information. When a retailer sees an order move to
+"in transit", the driver sees the same order, the back office sees it too, and a
+customer with the order number can check the status on a public tracking page.
 
----
-
-## Prologue: the three characters
-
-KimFresh is really three characters working one shift together.
-
-1. **The ESP32 in the delivery box.** A small microcontroller with a
-   temperature/humidity probe. It watches the kimchi, stores readings when
-   Bluetooth drops, and wakes up again when the phone comes back.
-2. **The Flutter app in the driver's and retailer's hands.** One app, two
-   roles. Retailers order and track. Drivers receive deliveries, read the
-   sensor, send GPS, and upload proof of delivery.
-3. **The PHP backend behind the curtain.** A hand-written MVC application with
-   a MySQL database, an admin dashboard, and an API that refuses to trust a
-   request just because it knows a driver ID.
-
-The story only works when all three trust the same facts.
+The main reason this system exists is proof and control. For cold products, it is
+not enough to know a driver marked the order delivered. The business wants to know
+the product stayed at the right temperature the whole trip, and that the proof is
+saved against the order in a way that does not depend on someone remembering to
+take a screenshot.
 
 ---
 
-## Chapter 1: an order is born
+## What each part is for
 
-A retailer opens the app and chooses **Retailer**. The app asks the backend for
-the product catalogue. The backend asks the database. The product list comes
-back with prices, stock, and photo URLs.
+### Back office (website)
 
-The retailer builds a cart and places an order. The backend checks:
+The website is where staff manage the business. They can:
 
-- the store is open,
-- the request has enough stock,
-- the line items are sane,
-- and the caller is a real, authenticated retailer.
+- See and manage retailers, drivers, and admin users
+- See and manage products
+- See orders and change their status
+- See deliveries and update their progress
+- See temperature readings attached to deliveries
+- Watch driver locations on a live map
+- Handle login, sign-up, OTP verification, and password reset
+- Print PDF invoices
+- Look at system logs and admin activity
 
-The order begins as `pending`. It is not a promise yet. It is a request.
+### Mobile app
 
----
+The mobile app is for retailers and drivers. Which one you use depends on the role
+you choose when you log in.
 
-## Chapter 2: the admin says yes
+Retailers can:
 
-On the web dashboard, an admin sees the pending order. The admin approves it.
-The database reserves stock and creates a delivery record. KimFresh then looks
-for the nearest available driver — or waits for one to come online.
+- Log in
+- See the products they can order
+- Place an order and choose quantities
+- Watch the order move from pending to confirmed to in transit to delivered
+- See which driver is assigned
+- Open a temperature log for a delivery if a sensor was used
+- Look at past orders and reports
+- Mark their store as open or closed
 
-The driver's phone receives the assignment. The driver taps **Start Delivery**.
-GPS pings begin flowing to the backend. The retailer can watch the route without
-ever seeing another retailer's order.
+Drivers can:
 
-This is where the old version of KimFresh used to get careless. The API trusted
-whatever `driver_id` or `retailer_id` the phone sent. Anyone who guessed an ID
-could read someone else's delivery. That door is now closed.
+- Log in and see the deliveries assigned to them
+- Update the delivery as they move: picked up, in transit, delivered
+- Upload a photo as proof of delivery
+- Send their location so the live map and tracking page can show where they are
+- Connect to a Bluetooth temperature sensor on the load and save readings for the
+  active delivery
 
----
+### Device program (ESP32)
 
-## Chapter 3: the cold chain speaks
+This is the program for the small device that rides with the delivery. It reads a
+temperature and humidity sensor through a wired connection, shows the current
+reading on a small LCD screen, and sends the reading to the mobile app over
+Bluetooth during a delivery. If the phone is not connected, the device saves the
+readings and sends them later when the phone reconnects.
 
-The ESP32 broadcasts readings over Bluetooth:
+### Customer with an order number
 
-```text
-T:4.2C H:71.8%
-```
-
-The app parses them, shows the live temperature, and queues each reading for
-the backend. If the phone loses Bluetooth, the ESP32 keeps the readings in
-LittleFS. When the phone returns, it asks for the stored log and sends the
-readings with their original timestamps.
-
-The backend accepts a reading only when:
-
-- the caller is an approved driver,
-- the delivery belongs to that driver,
-- the values are physically plausible,
-- and the timestamp is inside the accepted window.
-
-The sensor log is private. A retailer can see the log for their own order. A
-driver can see the log for their own deliveries. Somebody else's order is a
-404.
+A customer does not need to log in. They can open the public tracking page, enter
+an order number, and see the current status, the retailer and driver involved, and
+the temperature history for that delivery if a sensor was used.
 
 ---
 
-## Chapter 4: proof, or it did not happen
-
-The driver arrives, takes a photo, and uploads it. The backend checks that the
-file is really an image, stores it outside the public web root, and records the
-delivery as complete. The retailer then loads that photo through an
-authenticated endpoint — not through a public `/uploads` URL.
-
-The original version stored proof photos where anyone could request them. The
-new version treats a delivery photo like a receipt: private by default, visible
-only to the retailer, the assigned driver, or an admin.
-
-Once a delivery is closed, its proof cannot be silently replaced by a later
-upload.
-
----
-
-## Chapter 5: the night the locks were changed
-
-The security rebuild was not one heroic commit. It was a walk through the
-building, checking every door.
-
-### The front door
-
-Every page now passes through a central bootstrap that sends security headers:
-CSP, HSTS when HTTPS is active, `X-Frame-Options`, `nosniff`, a referrer
-policy, permissions policy, and cross-origin protections. The server stops
-advertising PHP, and debug output is off unless explicitly enabled.
-
-### The identity cards
-
-The admin dashboard uses server-side sessions with HttpOnly/SameSite cookies.
-Sessions regenerate on login, expire after inactivity, and are checked against
-the database on every protected request. A deactivated admin loses access even
-if they still hold an old cookie.
-
-The mobile API uses opaque bearer tokens. The token is random, stored only as a
-SHA-256 hash in `api_tokens`, expires after a configurable number of days, and
-is tied to a live driver, retailer, or admin account. The server ignores
-client-supplied identity fields and uses the token's identity instead.
-
-### The paperwork
-
-State-changing admin forms carry CSRF tokens. Logout is POST-only. Passwords
-are hashed with `password_hash`; old hashes are rehashed on successful login;
-OTP and reset codes are stored as SHA-256 hashes, never plaintext.
-
-### The queue at the door
-
-Login, registration, password reset, OTP verification, routing requests, and
-proof-photo uploads are rate-limited in the database. Repeated failures and
-rapid uploads cool down instead of becoming an unlimited guessing game.
-
-### The locked filing cabinet
-
-Database credentials, SMTP credentials, and the OpenRouteService key live in
-`.env`, not in PHP or Dart source. The mobile app asks the backend to calculate
-a route; the backend talks to ORS with the server-side key.
-
-Proof photos live in `storage/uploads/proofs`, which is outside the web root.
-Uploads are screened for real image types and capped to a maximum pixel
-dimension, and the proof-photo URL is built from a configured application base
-URL instead of whatever `Host` header the request sent. Proof photos are served
-only through an authenticated endpoint; there is no public `/uploads/proofs`
-fallback.
-
-### The quiet clean-up
-
-All POST output is escaped, filter and sort inputs are whitelisted, JSON inside
-HTML attributes is encoded, and notification text is escaped before it reaches
-`innerHTML`. The old `hash.php` helper and the patch-backup clutter are gone.
-
----
-
-## Chapter 6: what the finished system can do
-
-- Unified Flutter app for **drivers** and **retailers**
-- Role-aware routing and login
-- Product catalogue with soft delete and history-preserving restore
-- Cart, order placement, approval, rejection, and cancellation
-- Nearest-driver assignment and grouped deliveries
-- Live GPS tracking
-- BLE temperature/humidity monitoring with offline buffering
-- Private proof-of-delivery photos
-- Admin dashboard with orders, products, drivers, analytics, and activity logs
-- PDF and CSV exports
-- Rate limits, CSRF protection, token auth, and security headers
-
----
-
-## Chapter 7: map of the workshop
+## What is in this repository
 
 ```text
 kimfresh/
-├── database/
-│   ├── kimfresh.sql              # full demo database
-│   ├── schema.sql                # schema-only import
-│   └── security_hardening.sql    # DB user, token/rate tables, OTP migration
+├── database/                       # database files
+│   ├── kimfresh.sql               # demo data and schema
+│   ├── sample_data.sql            # sample orders, drivers, retailers, products
+│   ├── sample_data_grouped.sql    # a grouped delivery scenario
+│   ├── sample_data_pending.sql    # sample pending orders for testing approval
+│   ├── schema.sql                 # schema only
+│   └── security_hardening.sql     # database user, token and rate-limit tables
 ├── esp32/
-│   └── kimchi_monitor/           # NimBLE + Modbus RS485 firmware
+│   └── kimchi_monitor/            # ESP32 firmware (sensor + Bluetooth + LCD)
+│       └── kimchi_monitor.ino
 ├── mobile-apps/
-│   └── kimfresh_app/             # unified Flutter app
+│   └── kimfresh_app/              # Flutter app for retailers and drivers
 │       └── lib/
-│           ├── screens/          # role selection, orders, maps, sensor UI
-│           ├── services/         # API, BLE, GPS queue, notifications
-│           └── theme/            # shared visual language
+│           ├── main.dart          # app start and role routing
+│           ├── screens/           # login, products, orders, maps, sensor UI, etc.
+│           ├── services/          # API, Bluetooth, location, notifications
+│           └── theme/             # colors, animations, styling
 ├── php-web/
-│   ├── app/                      # controllers, models, views, helpers
-│   ├── config/                   # env loader, bootstrap, DB, mail
-│   ├── core/                     # Auth, ApiAuth, CSRF, Input, RateLimiter
-│   ├── public/                   # the only intended web root
-│   │   ├── api/                  # bearer-token mobile API
+│   ├── app/                       # controllers, models, views, helpers
+│   ├── config/                    # environment, database, bootstrap, mail
+│   ├── core/                      # auth, CSRF, input, rate limiting
+│   ├── public/                    # the web root the browser and apps talk to
+│   │   ├── api/                   # API endpoints for the mobile app and tracker
 │   │   ├── css/
-│   │   └── index.php             # front controller and auth guard
-│   ├── lib/                      # FPDF
-│   └── storage/                  # logs, private uploads, archives
-├── .env.example                  # copy to .env; never commit real values
-├── .htaccess                     # project-root hardening for Apache
+│   │   └── index.php              # front controller and login guard
+│   ├── lib/                       # FPDF for PDF generation
+│   └── storage/                   # logs, private uploads, archives
+├── .env.example                   # copy to .env; never commit real values
+├── .htaccess                      # project-level access protection for Apache
 └── README.md
 ```
 
 ---
 
-## Chapter 8: setting up the workshop
+## Demo accounts
+
+All sample accounts use the password `sample123`.
+
+Admin accounts:
+
+- `admin@kimfresh.test`
+- `staff@kimfresh.test`
+
+Sample retailer email addresses:
+
+- `nena@sample.kimfresh.test`
+- `kimchi@sample.kimfresh.test`
+- `lahug@sample.kimfresh.test`
+- `miguel@sample.kimfresh.test`
+
+Sample driver email addresses:
+
+- `andres@sample.kimfresh.test`
+- `carla@sample.kimfresh.test`
+- `dio@sample.kimfresh.test`
+- `elena@sample.kimfresh.test`
+- `rico@sample.kimfresh.test`
+- `marco@grouped.kimfresh.test`
+
+---
+
+## How the parts talk to each other
+
+The mobile app talks to the website through a set of web addresses (API
+endpoints) under `php-web/public/api/`. Most of them expect JSON and return JSON.
+The public tracking page uses a couple of those addresses with simple query
+parameters.
+
+Examples of what the app and tracking page use:
+
+- `login.php`
+- `register.php`
+- `verify_otp.php`, `verify_retailer_otp.php`
+- `forgot_password.php`, `reset_password.php`
+- `driver.php`, `driver_status.php`, `driver_profile.php`
+- `update_delivery_status.php`, `upload_delivery_proof.php`
+- `sensor.php`, `sensor_history.php`
+- `save_driver_location.php`
+- `api_products.php`, `api_orders.php`
+- `view_order.php`
+- `order_sensor_history.php`
+- `profile.php` (retailer)
+- `update_retailer_location.php`
+- `cancel_order.php`
+- `route.php`
+- `track` (public tracking page and the app's tracking map)
+
+The exact details of each address are in the code in `php-web/public/api/` and the
+models behind it.
+
+---
+
+## The main pieces of data
+
+The important tables in the database are:
+
+- `users`, `drivers`, `retailers` — the people and their roles
+- `products` — what can be ordered
+- `orders` — an order, its status, its retailer, and how it was paid for
+- `order_items` — what is inside an order
+- `deliveries` — the delivery linked to an order
+- `delivery_status_history` — how a delivery moved from one status to the next
+- `sensor_readings` — temperature and humidity readings tied to a delivery
+- `driver_locations` — periodic updates of where a driver is
+- `logs` — system log entries
+
+The full table structure is in `database/schema.sql`.
+
+---
+
+## Security
+
+The repository includes `security_hardening.sql`, which contains:
+
+- A statement to create a dedicated database user for the app
+- An `api_tokens` table
+- A `rate_limits` table
+- A `login_attempts` table
+- Notes on adding an OTP column to the users table
+
+The `.htaccess` file at the top level blocks direct web access to sensitive
+folders such as `.env`, `database/`, and `php-web/app/`. Do not remove that
+protection without adding something equivalent in its place.
+
+Personal data and real credentials have been removed from the current files. Any
+credentials that still exist are kept in environment configuration, not written
+directly into the files you are reading. Old commits may still contain them and may
+still exist in Git history. Removing them from the current files does not erase
+history.
+
+Key security points in plain terms:
+
+- Passwords are stored as hashes, not as plain text.
+- Logging in creates a server-side session for the website, and an expiring token
+  for the mobile app.
+- The app does not trust a device just because it sends a driver ID or retailer ID.
+  Access is checked against the logged-in account.
+- Delivery photos are kept private and served through authenticated endpoints, not
+  through a public folder.
+- Repeated failed logins and rapid uploads are slowed down instead of allowed
+  indefinitely.
+- Sensitive settings like database passwords and email credentials are kept in
+  `.env`, not in the source files.
+
+---
+
+## PHP and database versions
+
+- PHP 8.2.x
+- MariaDB 10.4.x or MySQL 8.x
+- Timezone: `Asia/Manila`
+
+---
+
+## Setting up the project
 
 ### 1. Web server and PHP
 
-Use PHP 8.x with Apache, MySQL/MariaDB, `mod_rewrite`, `mod_headers`, and
+Use PHP 8.x with Apache, MySQL or MariaDB, `mod_rewrite`, `mod_headers`, and
 `AllowOverride All`.
 
-Place the project at:
+Place the project in a folder such as:
 
 ```text
 C:\xampp\htdocs\kimfresh
 ```
 
-For production, point the virtual host's document root at
-`php-web/public` and keep the rest of `php-web` outside the web root. The
-project-root `.htaccess` is a safety net, not a substitute for a correct
-document root.
+For production, point the web server's document root at `php-web/public` and keep
+the rest of `php-web` outside the web root. The project-level `.htaccess` is a
+safety net, not a replacement for a correct document root.
 
 ### 2. Environment file
+
+Copy the example file and fill in your values:
 
 ```bash
 cp .env.example .env
 ```
 
-Fill in:
+You need to set:
 
 - `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS`
 - `KIMFRESH_SMTP_*` and `KIMFRESH_MAIL_FROM`
@@ -245,12 +276,11 @@ Fill in:
 - `CORS_ALLOW_ORIGIN` if the site is not `https://kimfresh.shop`
 
 Keep `DB_ALLOW_SCHEMA_UPGRADE=0` in production. Run SQL migrations with a
-database administrator account instead of letting the web request alter the
-schema.
+database administrator account instead of letting a web request change the schema.
 
 ### 3. Database
 
-Import either:
+Import one of:
 
 ```text
 database/kimfresh.sql    # full demo data
@@ -258,15 +288,15 @@ database/schema.sql      # empty schema
 ```
 
 Then open `database/security_hardening.sql`, replace `CHANGE_ME` with a long
-random password, and run it as a MySQL administrator. It creates the
-least-privilege `kimfresh_app` account, the token/rate-limit tables, and widens
-the OTP columns for hashed codes.
+random password, and run it as a MySQL administrator. It creates a dedicated
+`kimfresh_app` database user, the token and rate-limit tables, and widens the OTP
+columns for hashed codes.
 
 Put the same password into `.env` as `DB_PASS`.
 
-`database/kimfresh.sql` includes demo admin accounts. A schema-only import has
-no admin yet, so create the first one before trying to log in. Generate a hash
-with PHP:
+If you import the full demo file, admin accounts already exist. If you import the
+schema only, create the first admin before trying to log in. Generate a password
+hash with PHP:
 
 ```bash
 php -r "echo password_hash('replace-this-password', PASSWORD_DEFAULT), PHP_EOL;"
@@ -279,9 +309,9 @@ INSERT INTO admin (name, email, password_hash, is_superadmin, status)
 VALUES ('Owner', 'owner@example.com', '<paste-the-hash-here>', 1, 'active');
 ```
 
-### 4. Storage
+### 4. Storage folders
 
-Make these directories writable by the web server:
+Make these folders writable by the web server:
 
 ```text
 php-web/storage/logs
@@ -289,10 +319,10 @@ php-web/storage/uploads
 php-web/storage/archive
 ```
 
-They must not be publicly served. The included `.htaccess` files deny access,
-but a correct document root is still the first line of defence.
+They must not be publicly served. The included `.htaccess` files deny access, but
+a correct document root is still the first line of defense.
 
-### 5. Flutter app
+### 5. Mobile app
 
 ```bash
 cd mobile-apps/kimfresh_app
@@ -300,25 +330,50 @@ flutter pub get
 flutter run
 ```
 
-The API base URL lives in `lib/services/api.dart`. Production currently points
+The app's server address is in `lib/services/api.dart`. The production build points
 at:
 
 ```text
 https://kimfresh.shop/php-web/public/api
 ```
 
-For local development, change both API constants to your computer's LAN
-address, for example:
+For local testing on your own computer, change both addresses to your computer's LAN
+address. For example:
 
 ```dart
 const String API = 'http://192.168.0.10/kimfresh/php-web/public/api';
 const String PHP_API = 'http://192.168.0.10/kimfresh/php-web/public';
 ```
 
-Use HTTPS for release builds. Android cleartext HTTP is appropriate only on a
-trusted development network.
+Use HTTPS for release builds. Plain HTTP on Android is only appropriate on a trusted
+development network.
 
-### 6. ESP32
+If you are using the Android emulator, the emulator can reach your computer at
+`10.0.0.2`, so a local setup might look like:
+
+```dart
+const String API = 'http://10.0.0.2/kimfresh/php-web/public/api';
+const String PHP_API = 'http://10.0.0.2/kimfresh/php-web/public';
+```
+
+If the PHP app is on a different computer, or you are using a real phone instead of
+the emulator, change the addresses at build time:
+
+```
+--dart-define=KIMFRESH_API='https://your-server/php-web/public/api'
+--dart-define=KIMFRESH_PHP_API='https://your-server/php-web/public'
+```
+
+You can also change the map tile source the same way:
+
+```
+--dart-define=OSM_TILE_SERVER='https://your-tile-server/{z}/{x}/{y}.png'
+```
+
+There is no settings screen for changing the server address inside the app. The
+address is set when the app is built. That is intentional for now.
+
+### 6. ESP32 device
 
 Open:
 
@@ -326,78 +381,87 @@ Open:
 esp32/kimchi_monitor/kimchi_monitor.ino
 ```
 
-Install the NimBLE-Arduino library in the Arduino IDE, select the ESP32 board,
-and upload. The phone connects to the `Kimchi_Monitor` BLE device; the firmware
-buffers readings in LittleFS while disconnected and replays them on request.
+Install the NimBLE-Arduino library in the Arduino IDE, select the ESP32 board, and
+upload. The phone connects to the `Kimchi_Monitor` Bluetooth device. The device
+saves readings while disconnected and sends them when the phone asks for them.
 
 ---
 
-## Chapter 9: checks before shipping
+## Checks before going live
 
-Server-side syntax:
+Check the PHP syntax:
 
 ```bash
 find php-web -name '*.php' -print0 | xargs -0 -n1 php -l
 ```
 
-Flutter analysis:
+Check the Flutter code:
 
 ```bash
 cd mobile-apps/kimfresh_app
 flutter analyze
 ```
 
-Health checks worth running on a staging copy:
+On a staging copy, it is worth checking:
 
-- `/login` returns 200.
-- `/dashboard` without a session redirects to login.
-- `/superadmin` as a normal admin returns 403.
-- A protected API without a bearer token returns 401.
-- A driver token can read only its own deliveries.
-- A retailer token cannot read another retailer's order.
-- A proof photo URL without a session or token is refused.
-- A proof photo URL built from a fake `Host` header still points at the real
-  application base URL.
-- An uploader that exceeds the proof-photo limit is rejected for being too
-  large or too fast.
-- Login and registration eventually return 429 after repeated attempts.
-- `.env`, `storage/`, `database/*.sql`, and backup archives are not reachable.
-
----
-
-## Chapter 10: known cliffs
-
-These are real, not decorative:
-
-1. **Rotate the OpenRouteService key.** The old key was embedded in earlier
-   source and may still exist in Git history. Removing it from the current files
-   does not make a leaked key safe.
-2. **Major Flutter packages still need migration.** `fl_chart`,
-   `flutter_blue_plus`, `flutter_foreground_task`,
-   `flutter_local_notifications`, `geolocator`, `permission_handler`, and
-   `connectivity_plus` have newer major versions. They were not force-upgraded
-   because those upgrades need device testing and API changes.
-3. **Email delivery is deployment-specific.** OTP registration and password
-   reset need working SMTP values. Without them, the API fails closed with a
-   clear error instead of pretending the email was sent.
-4. **Local `.env` is not production configuration.** The local file points at a
-   development database and a generated app-user password. Production must have
-   its own secrets.
-5. **HTTPS is not optional outside localhost.** Bearer tokens, session cookies,
-   and OTP emails are only as private as the connection carrying them.
+- The login page loads.
+- The dashboard redirects to login when no one is logged in.
+- A normal admin cannot access the superadmin area.
+- The mobile API rejects requests without a valid token.
+- A driver can see only their own deliveries.
+- A retailer cannot see another retailer's orders.
+- A delivery photo cannot be fetched without a valid session or token.
+- A delivery photo URL is built from the real application address, not from a fake
+  request header.
+- Large or too-fast uploads are rejected.
+- Repeated login and registration attempts are slowed down.
+- Sensitive files such as `.env`, storage folders, database SQL files, and backup
+  archives are not reachable from the web.
 
 ---
 
-## Epilogue
+## Known limitations
 
-The kimchi still does not care that it is late.
+These are real and should not be ignored:
 
-But now the system knows where it is, how warm it has been, who is carrying it,
-and whether it actually arrived. The story is no longer held together by
-trusting the phone. It is held together by small, boring checks that happen at
-every door.
+1. **Rotate the OpenRouteService key.** The old key was embedded in earlier source
+   and may still exist in Git history. Removing it from the current files does not
+   make a leaked key safe.
+2. **Some Flutter packages need updating.** `fl_chart`, `flutter_blue_plus`,
+   `flutter_foreground_task`, `flutter_local_notifications`, `geolocator`,
+   `permission_handler`, and `connectivity_plus` have newer major versions. They
+   were not force-upgraded because those upgrades need device testing and API
+   changes.
+3. **Email delivery depends on the deployment.** OTP registration and password reset
+   need working SMTP values. Without them, the API fails with a clear error instead
+   of pretending the email was sent.
+4. **The local `.env` is not production configuration.** The local file points at a
+   development database and a generated app-user password. Production must use its
+   own secrets.
+5. **HTTPS is required outside localhost.** Tokens, session cookies, and OTP emails
+   are only as private as the connection carrying them.
 
-That is the whole trick.
+---
+
+## What this is not
+
+This system is about the life of an order and the proof attached to it. It is not a
+general online store.
+
+A few things are deliberately simple:
+
+- The server address the app uses is set when the app is built, not changed later in
+  a settings screen.
+- The Bluetooth sensor feature assumes an Android phone and a Bluetooth temperature
+  sensor that both the device program and the app can talk to.
+- The map pages use OpenStreetMap tiles by default.
+
+A few things are not included:
+
+- No payment gateway integration
+- No customer account system beyond the public tracking page
+- No single logged-in user switching between retailer and driver roles; the app
+  chooses the role at login
 
 ---
 
