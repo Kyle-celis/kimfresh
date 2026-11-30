@@ -5,8 +5,6 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import '../services/api.dart';
 
-// Default local tile server for on-device dev testing.
-// Override via --dart-define=OSM_TILE_SERVER='https://your-tile-server/{z}/{x}/{y}.png'
 const String _osmTileServer = String.fromEnvironment(
   'OSM_TILE_SERVER',
   defaultValue: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
