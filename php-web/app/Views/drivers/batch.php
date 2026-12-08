@@ -56,6 +56,11 @@ $statusColors = [
         .card h2 { margin: 0 0 4px; font-size: 17px; color: #222; }
         .card .sub { margin: 0 0 16px; font-size: 13px; color: #777; }
         #map { height: 420px; border-radius: 12px; border: 1px solid #eee; z-index: 1; }
+        .map-legend { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin: 10px 0 0; font-size: 12px; color: #555; }
+        .map-legend span { display: inline-flex; align-items: center; gap: 6px; }
+        .legend-stop { width: 18px; height: 18px; border-radius: 50%; background: #C34200; color: #fff; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); font-size: 10px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
+        .legend-driver { width: 14px; height: 14px; border-radius: 50%; background: #1d4ed8; border: 2px solid #fff; box-shadow: 0 0 6px rgba(29,78,216,.6); }
+        .legend-note { color: #999; }
         .trip-table { width: 100%; border-collapse: collapse; }
         .trip-table th { text-align: left; padding: 10px 12px; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: #777; background: #f8f9fb; }
         .trip-table th:last-child, .trip-table td:last-child { text-align: right; }
@@ -72,6 +77,8 @@ $statusColors = [
         .pill.picked_up, .pill.waiting_for_pickup { background: #ffedd5; color: #c2410c; }
         .pill.in_transit { background: #ffedd5; color: #c2410c; }
         .pill.pending { background: #fef3c7; color: #b45309; }
+        .pill.next-stop { background: #C34200; color: #fff; margin-left: 6px; }
+        .trip-table tr.next-stop-row { background: #fff7f1; }
         .view-btn { display: inline-block; padding: 6px 12px; border: 1px solid #ddd; border-radius: 8px; font-size: 12px; font-weight: 700; color: #333; text-decoration: none; }
         .view-btn:hover { border-color: #C34200; color: #C34200; }
         .empty-note { padding: 20px 0; color: #777; font-size: 14px; }
@@ -176,13 +183,27 @@ $statusColors = [
 
         <div class="card map-card">
             <h2>Route</h2>
-            <p class="sub">Driver position and the <?= count($stops) ?> stop<?= count($stops) === 1 ? '' : 's' ?> in this trip, in assignment order.</p>
+            <p class="sub">Driver position and the <?= count($stops) ?> stop<?= count($stops) === 1 ? '' : 's' ?> in this trip, in assignment order &mdash; stop 1 is the next order to deliver.</p>
             <div id="map"></div>
+            <div class="map-legend">
+                <span><i class="legend-stop">1</i> Stop order (stop 1 = next)</span>
+                <span><i class="legend-driver"></i> Driver</span>
+                <?php
+                    $sharedCoords = [];
+                    foreach ($stops as $s) {
+                        $sharedCoords[$s['lat'] . ',' . $s['lng']] = ($sharedCoords[$s['lat'] . ',' . $s['lng']] ?? 0) + 1;
+                    }
+                    $hasShared = max($sharedCoords ?: [0]) > 1;
+                ?>
+                <?php if ($hasShared): ?>
+                    <span class="legend-note">Stops at the same store are spread slightly so both markers stay visible.</span>
+                <?php endif; ?>
+            </div>
         </div>
 
         <div class="card">
             <h2>Orders in this trip</h2>
-            <p class="sub">All orders are handled as one batch; the driver is released only after the last is completed.</p>
+            <p class="sub">All orders are handled as one batch; the driver is released only after the last is completed. The first row is the next order to deliver.</p>
 
             <?php if (!empty($deliveries)): ?>
                 <table class="trip-table">
@@ -198,9 +219,12 @@ $statusColors = [
                         </tr>
                     </thead>
                     <tbody>
-                    <?php foreach ($deliveries as $d): ?>
-                        <tr>
-                            <td><a class="order-no" href="/php-web/public/orders/view?id=<?= (int)$d['order_id'] ?>">#<?= (int)$d['order_id'] ?></a></td>
+                    <?php foreach ($deliveries as $i => $d): ?>
+                        <tr class="<?= $i === 0 ? 'next-stop-row' : '' ?>">
+                            <td>
+                                <a class="order-no" href="/php-web/public/orders/view?id=<?= (int)$d['order_id'] ?>">#<?= (int)$d['order_id'] ?></a>
+                                <?php if ($i === 0): ?><span class="pill next-stop">Next stop</span><?php endif; ?>
+                            </td>
                             <td>
                                 <div class="store"><?= htmlspecialchars($d['store_name'] ?? '-') ?></div>
                                 <?php if (!empty($d['store_address'])): ?>
@@ -250,6 +274,27 @@ $statusColors = [
         const bounds = [];
         const route = [];
 
+        // Several orders can share one store, which means identical coordinates.
+        // Spread those markers a few metres apart so each one stays clickable
+        // instead of hiding underneath the next stop at the same address.
+        const coordinateGroups = {};
+        stops.forEach((stop, index) => {
+            const key = stop.lat.toFixed(6) + ',' + stop.lng.toFixed(6);
+            (coordinateGroups[key] = coordinateGroups[key] || []).push(index);
+        });
+        const markerPositions = stops.map((stop, index) => {
+            const key = stop.lat.toFixed(6) + ',' + stop.lng.toFixed(6);
+            const group = coordinateGroups[key];
+            const positionInGroup = group.indexOf(index);
+            if (group.length < 2) return [stop.lat, stop.lng];
+
+            const radiusMeters = 18;
+            const angle = (2 * Math.PI * positionInGroup) / group.length - Math.PI / 2;
+            const dLat = (radiusMeters * Math.cos(angle)) / 111320;
+            const dLng = (radiusMeters * Math.sin(angle)) / (111320 * Math.cos(stop.lat * Math.PI / 180));
+            return [stop.lat + dLat, stop.lng + dLng];
+        });
+
         stops.forEach((stop, index) => {
             const icon = L.divIcon({
                 className: '',
@@ -257,11 +302,13 @@ $statusColors = [
                 iconSize: [26, 26],
                 iconAnchor: [13, 13]
             });
-            L.marker([stop.lat, stop.lng], { icon: icon })
+            L.marker(markerPositions[index], { icon: icon })
                 .addTo(map)
-                .bindPopup('<b>#' + stop.order_id + '</b><br>' + esc(stop.store) +
-                           (stop.address ? '<br><span style="color:#666;font-size:12px;">' + esc(stop.address) + '</span>' : ''));
-            bounds.push([stop.lat, stop.lng]);
+                .bindPopup('<b>#' + stop.order_id + '</b>' + (index === 0 ? ' <span style="color:#C34200;font-weight:800;">next stop</span>' : '') +
+                           '<br>' + esc(stop.store) +
+                           (stop.address ? '<br><span style="color:#666;font-size:12px;">' + esc(stop.address) + '</span>' : '') +
+                           '<br><span style="color:#666;font-size:11px;">Stop ' + (index + 1) + ' of ' + stops.length + '</span>');
+            bounds.push(markerPositions[index]);
             route.push([stop.lat, stop.lng]);
         });
 

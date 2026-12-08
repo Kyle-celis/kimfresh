@@ -567,8 +567,12 @@ document.addEventListener('click', function(event) {
                                     </td>
                                     <td class="actions-cell no-print">
                                         <div class="action-group">
-                                            <?php // Solo-only drivers are never hand-assigned; dispatch gives them one order at a time.
-                                            if (!$isInactive && !$isOffline && !$prefersSolo && !empty($unassignedOrders)): ?>
+                                            <?php
+                                            // Solo-only drivers are never hand-assigned; dispatch gives them one order at a time.
+                                            // A driver whose trip already holds the maximum number of orders has no
+                                            // room for another stop, so the Assign button is hidden entirely.
+                                            $tripFull = count($driverBatch) >= AUTO_TRIP_MAX_ORDERS;
+                                            if (!$isInactive && !$isOffline && !$prefersSolo && !$tripFull && !empty($unassignedOrders)): ?>
                                                 <button class="btn-assign" type="button"
                                                         data-driver-id="<?= $driverId ?>"
                                                         data-driver-name="<?= htmlspecialchars($row['name'], ENT_QUOTES) ?>"

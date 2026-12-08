@@ -65,6 +65,7 @@ $routes = [
         '/orders'                 => ['OrderController', 'index'],
         '/settings'               => ['SettingsController', 'index'],
         '/products/import-csv'    => ['CsvController', 'importProducts'],
+        '/logout'                 => ['LogoutController', 'index'],
     ],
 ];
 

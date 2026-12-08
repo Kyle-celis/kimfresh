@@ -227,6 +227,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     _bleSub?.cancel();
     _gpsQueue.dispose();
     _sensorQueue.dispose();
+    _stopAlarm();
     super.dispose();
   }
 
@@ -322,6 +323,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
             _playAlarm(alertLevel);
           } else if (alertLevel == 'safe') {
             _lastAlertLevel = 'safe';
+            _stopAlarm();
           }
 
           if (currentTemp != null && currentHum != null) {
@@ -465,31 +467,57 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     }
   }
 
+  Timer? _alarmHapticTimer;
+
   Future<void> _playAlarm(String level) async {
     if (DateTime.now().difference(_lastBeepTime).inSeconds < 5) return;
     _lastBeepTime = DateTime.now();
 
     if (level == 'warning') {
+      // 3 sharp, loud beeps from our own asset so the sound is the same on
+      // every device instead of whatever the phone's default alarm is.
       for (int i = 0; i < 3; i++) {
-        FlutterRingtonePlayer().playAlarm(
-          looping: false,
-          volume: 1.0,
+        FlutterRingtonePlayer().play(
+          fromAsset: 'assets/sounds/alarm_beep_hi.wav',
           asAlarm: true,
+          volume: 1.0,
         );
         HapticFeedback.heavyImpact();
-        await Future.delayed(const Duration(milliseconds: 1000));
+        await Future.delayed(const Duration(milliseconds: 500));
+        FlutterRingtonePlayer().stop();
+        await Future.delayed(const Duration(milliseconds: 500));
       }
     } else if (level == 'critical') {
-      for (int i = 0; i < 10; i++) {
-        FlutterRingtonePlayer().playAlarm(
-          looping: false,
-          volume: 1.0,
-          asAlarm: true,
-        );
-        HapticFeedback.heavyImpact();
-        await Future.delayed(const Duration(milliseconds: 1000));
-      }
+      // Critical loops until the alert clears or the screen is disposed so
+      // it is loud and impossible to miss. AsAlarm is true so it punches
+      // through silent / vibrate mode on Android; iOS uses the asset anyway.
+      FlutterRingtonePlayer().play(
+        fromAsset: 'assets/sounds/alarm_beep_hi.wav',
+        looping: true,
+        asAlarm: true,
+        volume: 1.0,
+      );
+      HapticFeedback.heavyImpact();
+      _alarmHapticTimer?.cancel();
+      _alarmHapticTimer = Timer.periodic(
+        const Duration(milliseconds: 500),
+        (_) {
+          if (!mounted) {
+            _alarmHapticTimer?.cancel();
+            return;
+          }
+          HapticFeedback.heavyImpact();
+        },
+      );
     }
+  }
+
+  void _stopAlarm() {
+    _alarmHapticTimer?.cancel();
+    _alarmHapticTimer = null;
+    try {
+      FlutterRingtonePlayer().stop();
+    } catch (_) {}
   }
 
   void _showBluetoothScanner() {

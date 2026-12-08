@@ -109,32 +109,35 @@ class _LoginScreenState extends State<LoginScreen> {
     bool isVerifying = false;
     String dialogError = '';
 
-    final bool? verified = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            Future<void> resendOtp() async {
-              HapticFeedback.selectionClick();
-              setDialogState(() {
-                isVerifying = true;
-                dialogError = '';
-              });
-              final res = await ApiService.login(email, password, role: widget.role);
-              setDialogState(() => isVerifying = false);
+                  final bool? verified = await showDialog<bool>(
+              context: context,
+              barrierDismissible: false,
+              builder: (context) {
+                return StatefulBuilder(
+                  builder: (context, setDialogState) {
+                    Future<void> resendOtp() async {
+                      HapticFeedback.selectionClick();
+                      setDialogState(() {
+                        isVerifying = true;
+                        dialogError = '';
+                      });
+                      final res = await ApiService.login(email, password, role: widget.role);
+                      setDialogState(() => isVerifying = false);
 
-              if (res != null && res['require_otp'] == true) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('A new OTP has been sent to your email!'),
-                    backgroundColor: AppColors.success,
-                  ),
-                );
-              } else {
-                setDialogState(() => dialogError = 'Failed to resend OTP. Try again.');
-              }
-            }
+                      if (res != null && res['require_otp'] == true) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'A new OTP has been sent to $email. Check spam if needed.',
+                            ),
+                            backgroundColor: AppColors.success,
+                          ),
+                        );
+                      } else {
+                        setDialogState(() => dialogError = 'Failed to resend OTP. Try again.');
+                      }
+                    }
+
 
             return AlertDialog(
               backgroundColor: Colors.white,
@@ -276,26 +279,32 @@ class _LoginScreenState extends State<LoginScreen> {
       },
     );
 
-    if (verified == true) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Verification successful! Logging in...'),
-            backgroundColor: AppColors.success,
-          ),
-        );
-        setState(() => _isLoading = true);
-        final result = await ApiService.login(email, password, role: widget.role);
-        if (!mounted) return;
-        setState(() => _isLoading = false);
+            if (verified == true) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Verification successful! Logging in...'),
+                backgroundColor: AppColors.success,
+              ),
+            );
+            setState(() => _isLoading = true);
+            final result = await ApiService.login(email, password, role: widget.role);
+            if (!mounted) return;
+            setState(() => _isLoading = false);
 
-        if (result != null && result['success'] == true) {
-          _navigateToHome(result);
-        } else {
-          setState(() => message = result?['message'] ?? 'Login failed after OTP.');
+            if (result != null && result['success'] == true) {
+              _navigateToHome(result);
+            } else if (result != null && result['require_otp'] == true) {
+              // Edge case: the server still thinks this account is pending right
+              // after verification (rare). Don't fail loudly — tell the user the
+              // account is verified and to retry the login once more.
+              setState(() => message = 'Account verified. Please tap Sign In again to log in.');
+            } else {
+              setState(() => message = result?['message'] ?? 'Login failed after OTP.');
+            }
+          }
         }
-      }
-    }
+
   }
 
   @override

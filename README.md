@@ -94,6 +94,7 @@ kimfresh/
 │   ├── sample_data.sql            # sample orders, drivers, retailers, products
 │   ├── sample_data_grouped.sql    # a grouped delivery scenario
 │   ├── sample_data_pending.sql    # sample pending orders for testing approval
+│   ├── sample_cold_chain.sql      # sample temperature/humidity readings for reports
 │   ├── schema.sql                 # schema only
 │   └── security_hardening.sql     # database user, token and rate-limit tables
 ├── esp32/

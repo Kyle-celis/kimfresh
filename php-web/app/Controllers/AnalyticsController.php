@@ -110,8 +110,23 @@ class AnalyticsController extends Controller
             $this->redirect('/php-web/public/analytics');
         }
 
-        // 1. Find the latest delivery for this driver
-        $query = "SELECT d.order_id FROM delivery d WHERE d.driver_id = ? ORDER BY d.delivery_date DESC LIMIT 1";
+        // 1. Find the delivery that is actually live for this driver.
+        //    Ordering by delivery_date alone picks a freshly assigned order, which
+        //    has no GPS pings or sensor readings yet, while the in-transit trip is
+        //    older. Prefer in-transit, then picked-up, then assigned, and use the
+        //    newest GPS ping as the tie-breaker.
+        $query = "SELECT d.order_id
+                  FROM delivery d
+                  WHERE d.driver_id = ?
+                  ORDER BY CASE d.delivery_status
+                               WHEN 'in_transit' THEN 0
+                               WHEN 'picked_up'  THEN 1
+                               WHEN 'assigned'   THEN 2
+                               ELSE 3
+                           END ASC,
+                           (SELECT MAX(dl.created_at) FROM driver_locations dl WHERE dl.order_id = d.order_id) DESC,
+                           d.delivery_date DESC
+                  LIMIT 1";
         $stmt = $this->conn->prepare($query);
         $stmt->bind_param("i", $driver_id);
         $stmt->execute();

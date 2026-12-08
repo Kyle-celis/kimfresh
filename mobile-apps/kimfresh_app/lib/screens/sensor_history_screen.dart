@@ -78,6 +78,7 @@ class _SensorHistoryScreenState extends State<SensorHistoryScreen> {
     _timer?.cancel();
     _bleSub?.cancel();
     _searchController.dispose();
+    _stopAlarm();
     super.dispose();
   }
 
@@ -308,6 +309,7 @@ class _SensorHistoryScreenState extends State<SensorHistoryScreen> {
             _playAlarm(alertLevel);
           } else if (alertLevel == 'safe') {
             _lastAlertLevel = 'safe';
+            _stopAlarm();
           }
 
           if (widget.deliveryId != null) {
@@ -329,31 +331,52 @@ class _SensorHistoryScreenState extends State<SensorHistoryScreen> {
     }
   }
 
+  Timer? _alarmHapticTimer;
+
   Future<void> _playAlarm(String level) async {
     if (DateTime.now().difference(_lastBeepTime).inSeconds < 5) return;
     _lastBeepTime = DateTime.now();
 
     if (level == 'warning') {
       for (int i = 0; i < 3; i++) {
-        FlutterRingtonePlayer().playAlarm(
-          looping: false,
-          volume: 1.0,
+        FlutterRingtonePlayer().play(
+          fromAsset: 'assets/sounds/alarm_beep_hi.wav',
           asAlarm: true,
+          volume: 1.0,
         );
         HapticFeedback.heavyImpact();
-        await Future.delayed(const Duration(milliseconds: 1000));
+        await Future.delayed(const Duration(milliseconds: 500));
+        FlutterRingtonePlayer().stop();
+        await Future.delayed(const Duration(milliseconds: 500));
       }
     } else if (level == 'critical') {
-      for (int i = 0; i < 10; i++) {
-        FlutterRingtonePlayer().playAlarm(
-          looping: false,
-          volume: 1.0,
-          asAlarm: true,
-        );
-        HapticFeedback.heavyImpact();
-        await Future.delayed(const Duration(milliseconds: 1000));
-      }
+      FlutterRingtonePlayer().play(
+        fromAsset: 'assets/sounds/alarm_beep_hi.wav',
+        looping: true,
+        asAlarm: true,
+        volume: 1.0,
+      );
+      HapticFeedback.heavyImpact();
+      _alarmHapticTimer?.cancel();
+      _alarmHapticTimer = Timer.periodic(
+        const Duration(milliseconds: 500),
+        (_) {
+          if (!mounted) {
+            _alarmHapticTimer?.cancel();
+            return;
+          }
+          HapticFeedback.heavyImpact();
+        },
+      );
     }
+  }
+
+  void _stopAlarm() {
+    _alarmHapticTimer?.cancel();
+    _alarmHapticTimer = null;
+    try {
+      FlutterRingtonePlayer().stop();
+    } catch (_) {}
   }
 
   void _showBluetoothScanner() {
